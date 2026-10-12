@@ -1,98 +1,41 @@
 # AGENTS.md
 
-This file provides repository guidance to coding agents working in this project.
+<!-- AI modified: retain general safeguards while removing guidance for the archived implementation. -->
+## 当前状态
 
-## Project Overview
+* 本仓库是 admin template 的配套服务端重新规划起点。
+* 2026-10-12 已按用户要求备份旧项目并清空实现。新版本功能、技术栈、目录和验收范围尚待确认。
+* 不要把备份分支中的旧架构、依赖或业务流程当作新版本已确认方案。
+* 安全与正确性是硬要求。优先简单使用、可靠默认值和清晰职责；只为真实场景增加配置与封装。
 
-NestJS 12 ESM TypeScript service template using pnpm 11.1.2 on Node.js 24. Reusable runtime facilities for configuration, validation, persistence, security, caching, queues, scheduling, HTTP clients and observability, with current identity and assistant business modules. Requires MySQL 8 and Redis 7.
+## 执行与范围
 
-## Dependency Versions
+* 修改前理解问题、现有实现与调用关系，复用已有模式，优先修改现有文件。
+* 修复原因，保持改动聚焦；只在直接支持当前任务时整理相邻代码。
+* 低风险、可逆修改默认执行，避免不必要的确认。
+* 数据库结构、生产数据、公开 API、认证授权、大规模跨模块重构和不可逆操作需要确认。
+* 不操作生产数据库；不要提交密钥，不推送未获授权的提交。
+* 新依赖先检查现有能力；优先平台 API，避免不必要的抽象和占位代码。
 
-All direct dependency versions live in the default `catalog` in
-`pnpm-workspace.yaml`. Keep `package.json` dependency entries on `catalog:`;
-add or upgrade a package by editing the catalog, then regenerate
-`pnpm-lock.yaml`. `catalogMode: strict` keeps pnpm additions aligned with it.
+## 命名与代码
 
-## Commands
+* 变量、函数使用 camelCase，类型、类和组件使用 PascalCase。
+* 名称清晰且具体；业务代码优先业务含义，基础设施使用准确技术名词。
+* 布尔值使用 is、has、can、should 等清晰判断，数组使用复数名。
+* 其他自命名文件、目录使用 kebab-case，保留框架和生成代码要求的名称。
+* 若采用 Vue，导出的 composable 以 use 开头；路由页面使用 src/pages/<page>/index.vue，其他组件使用 PascalCase。
+* 不使用 normalize 命名，不为一次性字段复制创建辅助函数，不使用模糊的转换方法名。
+* TypeScript 使用严格类型，不使用 any，不忽略类型错误，不禁用 lint 规则。
+* AI 修改逻辑、行为或结构时，在附近添加简短说明原因的 AI modified 注释；不逐行添加无意义注释。
 
-```bash
-pnpm install                # install dependencies
-pnpm run start:dev          # development watch mode (NODE_ENV=development)
-pnpm run start:debug        # watch mode with debugger
-pnpm run build              # compile to dist/src/ and copy src/config/*.yaml
-pnpm run start:prod         # run dist/src/main.js (NODE_ENV=production)
-```
+## 验证
 
-**Lint, format, test:**
+* 执行是验证依据。实现后运行适用的类型检查、lint、测试和构建。
+* 工具链尚未建立时，不声称已运行不存在的检查。
+* 报告区分 Executed、Inspected、Assumed，并说明必要的风险、假设及未验收内容。
+* 变更目录或职责前先读取实际存在的局部 AGENTS.md 与架构文档。
 
-```bash
-pnpm run lint               # oxlint type-aware checks
-pnpm run lint:check         # oxlint type-aware CI gate
-pnpm run format             # Prettier on source, config, scripts, and docs
-pnpm run test               # unit tests (NODE_ENV=test)
-pnpm exec vitest run path/to/file.spec.ts  # focused unit test
-pnpm run test:cov           # coverage
-pnpm run test:e2e           # e2e tests
-pnpm run typecheck          # strict production and test TypeScript checks
-pnpm run peers:check        # peer dependency compatibility
-```
+## 产品边界
 
-**Database migrations:**
-
-```bash
-pnpm migration:create <path>
-pnpm migration:generate <path>
-pnpm migration:run
-pnpm migration:revert
-```
-
-For task-specific verification, use the repository `gnester-verify` skill in
-`.agents/skills/gnester-verify/`. The complete CI sequence lives in
-`.github/workflows/ci.yml` and should be read when preparing a full CI run.
-
-## Architecture
-
-<!-- AI modified: the confirmed modules/infra/common boundaries replace the old flat capability and central-type layout. -->
-
-- `src/bootstrap/`: order-sensitive startup, HTTP registration and shutdown. No business logic.
-- `src/config/`: configuration values, enums, local types and validation. No runtime adapters.
-- `src/common/`: small HTTP protocols/metadata and shared input constraints. No infrastructure or business dependencies.
-- `src/infra/`: complete non-business runtime facilities, including database/migrations, auth mechanisms, HTTP response pipeline, i18n, health, cache, queues, scheduling, cryptography, CSRF, throttling, logging and Sentry.
-- `src/modules/<business>/`: controllers, services, DTOs, local types, data access and colocated tests. Current identity and assistant modules are composed in `src/modules/application.module.ts`.
-
-Dependency direction: modules -> infra/common/config; infra -> common/config/other infra; common -> common only; config -> config only. Bootstrap consumes infra/common/config, and AppModule is the sole root. Circular source dependencies are forbidden. Another business's private implementation or tables must not be accessed; use its declared public service/contract and import its owning Nest module. Do not re-register another module's provider.
-
-Small modules stay flat; create subdirectories only for actual responsibilities. Types remain with their owner, including private types in one implementation file. Stable shared protocols may live in common. No central `src/types`, runnable Demo catalog, global type barrel, or unnecessary Repository forwarding layer. Global registration does not change ownership.
-
-Capability modules are not `@Global()`. `ConfigModule.forRoot({ isGlobal: true })` is the deliberate config exception. TypeORM root is registered once in AppModule; entity owners use `forFeature` locally. APP_GUARD/FILTER/INTERCEPTOR providers stay in their owning explicitly imported infrastructure module.
-
-`instrument.ts` is imported first from main. Preserve middleware ordering, language negotiation, native probe/SSE/file boundaries, graceful shutdown and same-origin browser cookie/CSRF behavior.
-
-Identity owns accounts, sessions and invitations. HTTP session/admin checks belong to identity guards; services receive checked user IDs. Assistant keeps conversations, durable generation transitions, personal-model configuration, provider protocols and scheduled catalog synchronization distinct. API and workers stay in one process by default.
-
-All application migrations are in `src/infra/database/migrations/`; source and compiled CLI/runtime discovery differ only by extension. Preserve production migration names/history and never reset a production database. Existing Demo tables/history are not dropped by source removal.
-
-Read `docs/architecture.md`, and the relevant configuration/database/security/OpenAPI guide before changing their boundary. Run `test:architecture` and `verify:architecture` after compilation when changing ownership. The checker resolves TypeScript aliases and erased type imports as well as runtime edges.
-
-Unit tests are colocated; E2E tests are in `test/e2e`, guarded real-infrastructure tests in `test/integration`. Local imports use `.js` extensions with NodeNext ESM. Use `Relation<T>` for future TypeORM relations to avoid circular decorator metadata.
-
-## Coding Style
-
-- NestJS dependency injection. Explicit public method return types. Strict typing, avoid `any`.
-- Import order: NestJS, third-party, then internal.
-- Prettier: single quotes, trailing commas. `module` / `moduleResolution`: `nodenext`.
-- Files: kebab-case (`user-management.service.ts`), classes: PascalCase, variables/functions: camelCase.
-- Application HTTP JSON field names use camelCase. Map database or third-party field names explicitly where they enter an endpoint response; do not add blanket key conversion to response middleware or require the frontend client to rewrite keys. Preserve externally defined string values and raw pass-through contracts.
-- Boolean variables start with `is`, `has`, `can`, `should`. Arrays use plural names.
-- No `console.log`; use NestJS Logger. No `I*`/`T*` prefixes on types.
-- Prefer existing dependencies and platform APIs before adding new packages.
-
-The `v11` branch remains the NestJS 11 line. This `master` line uses NestJS 12, ESM, and Vitest; shared fixes should be cherry-picked selectively. Never reset the production database to rebuild the scaffold.
-
-## Verification & Safety
-
-- Verify changes with the applicable type checks, lint checks, tests, and build.
-- Tag conclusions as `Executed`, `Inspected`, or `Assumed` when reporting.
-- Do not disable lint rules or ignore TypeScript errors.
-- Require confirmation before: database schema changes, production data modifications, public API changes, auth/authz changes, large cross-module refactors, or irreversible operations.
-- Do not commit secrets. Production schema changes must use migrations, not `DB_SYNCHRONIZE=true`.
+* 新版服务端职责由已确认的前端模板场景驱动，不默认恢复旧身份或助手模块。
+* 产品主记录位于配套前端仓库的 design/PRODUCT.md；两库接口和技术方案尚待重新确认。
