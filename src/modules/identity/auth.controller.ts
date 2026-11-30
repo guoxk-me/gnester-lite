@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   Res,
 } from '@nestjs/common';
@@ -50,7 +51,7 @@ export class AuthController {
     );
     if (!principal) return { data: null };
     return {
-      data: this.identity.toSessionPayload(
+      data: await this.identity.buildSessionPayload(
         principal.session,
         principal.user,
         principal.role,
@@ -158,6 +159,26 @@ export class AuthController {
         : typeof input.email === 'string'
           ? input.email
           : null;
+    let avatarUrl: string | null | undefined = undefined;
+    if (Object.hasOwn(input, 'avatarUrl')) {
+      if (input.avatarUrl === null || input.avatarUrl === '') {
+        avatarUrl = null;
+      } else if (
+        typeof input.avatarUrl === 'string' &&
+        /^\/api\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/content$/i.test(
+          input.avatarUrl.trim(),
+        )
+      ) {
+        avatarUrl = input.avatarUrl.trim();
+      } else {
+        throw new AppError({
+          status: 400,
+          code: 'INVALID_AVATAR_URL',
+          message: '头像地址必须是有效的站内存储文件链接',
+          fieldErrors: { avatarUrl: '头像地址必须是有效的站内存储文件链接' },
+        });
+      }
+    }
     if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new AppError({
         status: 400,
@@ -169,8 +190,27 @@ export class AuthController {
     const payload = await this.identity.updateOwnProfile(request.principal!, {
       displayName,
       email,
+      avatarUrl,
     });
     return { data: payload };
+  }
+
+  @Get('activity')
+  async listOwnActivity(
+    @Req() request: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const parsedPage = Number(page);
+    const parsedPageSize = Number(pageSize);
+    const result = await this.identity.listOwnActivity(request.principal!, {
+      page: Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
+      pageSize:
+        Number.isInteger(parsedPageSize) && parsedPageSize >= 1
+          ? Math.min(parsedPageSize, 50)
+          : 10,
+    });
+    return { data: result };
   }
 
   @Get('sessions')

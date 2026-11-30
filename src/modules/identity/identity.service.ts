@@ -278,6 +278,7 @@ export class IdentityService {
     session: SessionRecord,
     user: UserRecord,
     role: RoleRecord,
+    departmentName: string | null = null,
   ): SessionResponsePayload {
     const isSuperAdmin = this.access.isSuperAdminRole(role);
     return {
@@ -292,6 +293,9 @@ export class IdentityService {
         username: user.username,
         displayName: user.displayName,
         email: user.email,
+        avatarUrl: user.avatarUrl,
+        departmentId: user.departmentId,
+        departmentName,
         roleId: role.id,
         roleCode: role.code,
         roleName: role.name,
@@ -301,6 +305,17 @@ export class IdentityService {
           : role.permissions,
       },
     };
+  }
+
+  async buildSessionPayload(
+    session: SessionRecord,
+    user: UserRecord,
+    role: RoleRecord,
+  ): Promise<SessionResponsePayload> {
+    const department = user.departmentId
+      ? await this.departments.findById(user.departmentId)
+      : null;
+    return this.toSessionPayload(session, user, role, department?.name ?? null);
   }
 
   async resolvePrincipal(
@@ -470,7 +485,7 @@ export class IdentityService {
       'User signed in',
     );
     return {
-      payload: this.toSessionPayload(created.session, user, role),
+      payload: await this.buildSessionPayload(created.session, user, role),
       created,
     };
   }
@@ -598,7 +613,7 @@ export class IdentityService {
     return {
       rawToken: result.rotated.rawToken,
       cookieMaxAgeSeconds: remainingSeconds,
-      payload: this.toSessionPayload(
+      payload: await this.buildSessionPayload(
         principal.session,
         result.updatedUser,
         principal.role,
@@ -636,13 +651,25 @@ export class IdentityService {
       detail: {
         displayName: updatedUser.displayName,
         email: updatedUser.email,
+        avatarUrl: updatedUser.avatarUrl,
       },
     });
-    return this.toSessionPayload(
+    return this.buildSessionPayload(
       principal.session,
       updatedUser,
       principal.role,
     );
+  }
+
+  async listOwnActivity(
+    principal: AuthenticatedPrincipal,
+    query: { readonly page: number; readonly pageSize: number },
+  ): Promise<AuditLogListResult> {
+    return this.audit.listLogs({
+      actorUserId: principal.user.id,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
   }
 
   async listOwnSessions(

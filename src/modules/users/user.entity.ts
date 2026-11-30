@@ -20,6 +20,9 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 254, nullable: true })
   email!: string | null;
 
+  @Column({ name: 'avatar_url', type: 'varchar', length: 255, nullable: true })
+  avatarUrl!: string | null;
+
   @Column({ name: 'role_id', type: 'uuid' })
   roleId!: string;
 

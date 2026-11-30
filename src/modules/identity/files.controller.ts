@@ -16,7 +16,11 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AppError } from '../../common/app-error.js';
-import { RequirePermission } from '../../common/auth-decorators.js';
+import {
+  AllowMustChangePassword,
+  RequirePermission,
+  SkipAuthContext,
+} from '../../common/auth-decorators.js';
 import { IdentityService } from './identity.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
@@ -99,6 +103,8 @@ export class FilesController {
     return { data: uploaded };
   }
 
+  @SkipAuthContext()
+  @AllowMustChangePassword()
   @Get(':id/content')
   async content(
     @Param('id') id: string,

@@ -13,6 +13,7 @@ import { CreateDictsTables1764350000000 } from '../../src/database/migrations/17
 import { CreateNotificationsTables1764400000000 } from '../../src/database/migrations/1764400000000-CreateNotificationsTables.js';
 import { CreateStoredFilesTable1764450000000 } from '../../src/database/migrations/1764450000000-CreateStoredFilesTable.js';
 import { CreateDepartmentsAndUserDept1764500000000 } from '../../src/database/migrations/1764500000000-CreateDepartmentsAndUserDept.js';
+import { AddUserAvatarUrl1764550000000 } from '../../src/database/migrations/1764550000000-AddUserAvatarUrl.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
@@ -53,6 +54,7 @@ beforeAll(async () => {
       CreateNotificationsTables1764400000000,
       CreateStoredFilesTable1764450000000,
       CreateDepartmentsAndUserDept1764500000000,
+      AddUserAvatarUrl1764550000000,
     ],
   });
   await migrationConnection.initialize();
@@ -404,14 +406,57 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(400);
 
-    // Authenticated user can download content with nosniff header
+    // Unauthenticated file content request must still be rejected with 401
+    await request(http).get(`/api/files/${uploadedFileId}/content`).expect(401);
+
+    // Authenticated browser <img>/<a> request (session cookie only, no X-Auth-Context header)
     const downloadedRes = await request(http)
       .get(`/api/files/${uploadedFileId}/content?download=1`)
       .set('Cookie', memberCookie2)
-      .set('X-Auth-Context', memberCtx2)
       .expect(200);
     expect(downloadedRes.headers['x-content-type-options']).toBe('nosniff');
     expect(downloadedRes.text).toBe('hello storage world');
+
+    // Member updates own profile with valid in-app avatarUrl and queries own activity
+    await request(http)
+      .patch('/api/auth/profile')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .send({
+        displayName: 'Member One',
+        email: 'member1@example.com',
+        avatarUrl: 'https://evil.example/xss.png',
+      })
+      .expect(400);
+
+    const updatedProfileRes = await request(http)
+      .patch('/api/auth/profile')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .send({
+        displayName: 'Member One',
+        email: 'member1@example.com',
+        avatarUrl: `/api/files/${uploadedFileId}/content`,
+      })
+      .expect(200);
+    expect(updatedProfileRes.body.data.user.avatarUrl).toBe(
+      `/api/files/${uploadedFileId}/content`,
+    );
+
+    const memberActivityRes = await request(http)
+      .get('/api/auth/activity?page=1&pageSize=10')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    expect(
+      (memberActivityRes.body.data.records as Array<{ action: string }>).some(
+        (entry) => entry.action === 'auth.profile_updated',
+      ),
+    ).toBe(true);
 
     // Super admin lists files and deletes the uploaded file (also recorded in audit logs)
     const adminFilesList = await request(http)

@@ -3,6 +3,7 @@ export interface UserRecord {
   readonly username: string;
   readonly displayName: string;
   readonly email: string | null;
+  readonly avatarUrl: string | null;
   readonly roleId: string;
   readonly departmentId: string | null;
   readonly enabled: boolean;
@@ -34,8 +35,9 @@ export interface CreateUserInput {
   readonly username: string;
   readonly displayName: string;
   readonly email: string | null;
+  readonly avatarUrl?: string | null;
   readonly roleId: string;
-  readonly departmentId: string | null;
+  readonly departmentId?: string | null;
   readonly enabled: boolean;
   readonly passwordHash: string;
   readonly mustChangePassword: boolean;
@@ -45,8 +47,9 @@ export interface CreateUserInput {
 export interface UpdateUserInput {
   readonly displayName: string;
   readonly email: string | null;
+  readonly avatarUrl?: string | null;
   readonly roleId: string;
-  readonly departmentId: string | null;
+  readonly departmentId?: string | null;
   readonly enabled: boolean;
 }
 
@@ -59,4 +62,5 @@ export interface UpdatePasswordInput {
 export interface UpdateSelfProfileInput {
   readonly displayName: string;
   readonly email: string | null;
+  readonly avatarUrl?: string | null;
 }

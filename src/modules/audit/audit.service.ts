@@ -61,6 +61,11 @@ export class AuditService {
     manager?: EntityManager,
   ): Promise<AuditLogListResult> {
     const qb = this.repo(manager).createQueryBuilder('log');
+    if (query.actorUserId?.trim()) {
+      qb.andWhere('log.actorUserId = :actorUserId', {
+        actorUserId: query.actorUserId.trim(),
+      });
+    }
     if (query.keyword?.trim()) {
       const pattern = `%${query.keyword.trim().toLowerCase()}%`;
       qb.andWhere(

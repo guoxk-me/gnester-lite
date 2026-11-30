@@ -31,6 +31,9 @@ export interface SessionResponsePayload {
     readonly username: string;
     readonly displayName: string;
     readonly email: string | null;
+    readonly avatarUrl: string | null;
+    readonly departmentId: string | null;
+    readonly departmentName: string | null;
     readonly roleId: string;
     readonly roleCode: string;
     readonly roleName: string;

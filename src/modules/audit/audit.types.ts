@@ -59,6 +59,7 @@ export interface RecordAuditLogInput {
 }
 
 export interface AuditLogListQuery {
+  readonly actorUserId?: string;
   readonly keyword?: string;
   readonly action?: string;
   readonly status?: AuditStatus;

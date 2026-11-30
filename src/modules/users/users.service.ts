@@ -19,6 +19,7 @@ function toUserRecord(entity: UserEntity): UserRecord {
     username: entity.username,
     displayName: entity.displayName,
     email: entity.email,
+    avatarUrl: entity.avatarUrl ?? null,
     roleId: entity.roleId,
     departmentId: entity.departmentId ?? null,
     enabled: entity.enabled,
@@ -234,6 +235,9 @@ export class UsersService {
     }
     entity.displayName = input.displayName.trim();
     entity.email = input.email ? input.email.trim() : null;
+    if (input.avatarUrl !== undefined) {
+      entity.avatarUrl = input.avatarUrl;
+    }
     const saved = await repository.save(entity);
     return toUserRecord(saved);
   }
