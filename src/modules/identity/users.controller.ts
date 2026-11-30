@@ -59,7 +59,7 @@ export class UsersController {
   }
 
   @Post()
-  async create(@Body() body: unknown) {
+  async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input =
       typeof body === 'object' && body !== null
         ? (body as Record<string, unknown>)
@@ -99,13 +99,16 @@ export class UsersController {
       });
     }
 
-    const created = await this.identity.createAdminUser({
-      username,
-      displayName,
-      email,
-      roleId,
-      enabled,
-    });
+    const created = await this.identity.createAdminUser(
+      {
+        username,
+        displayName,
+        email,
+        roleId,
+        enabled,
+      },
+      request.principal,
+    );
     return { data: created };
   }
 
@@ -164,8 +167,11 @@ export class UsersController {
 
   @Post(':id/reset-password')
   @HttpCode(200)
-  async resetPassword(@Param('id') id: string) {
-    const result = await this.identity.resetUserPassword(id);
+  async resetPassword(
+    @Param('id') id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const result = await this.identity.resetUserPassword(id, request.principal);
     return { data: result };
   }
 

@@ -3,7 +3,7 @@ import { resolve, relative, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const moduleNames = ['identity', 'users', 'sessions', 'access'];
+const moduleNames = ['identity', 'users', 'sessions', 'access', 'audit'];
 const publicFiles = new Set(
   moduleNames.flatMap((name) => [
     `src/modules/${name}/${name}.module.ts`,
@@ -16,6 +16,7 @@ const registeredEntities = new Set([
   'src/modules/access/role.entity.ts',
   'src/modules/users/user.entity.ts',
   'src/modules/sessions/session.entity.ts',
+  'src/modules/audit/audit-log.entity.ts',
 ]);
 function sourceFiles(directory) {
   if (!existsSync(directory)) return [];
@@ -193,7 +194,7 @@ export function checkBoundaries(root, entityFiles = registeredEntities) {
               sourceModule &&
               !(
                 sourceModule === 'identity' &&
-                ['users', 'sessions', 'access'].includes(targetModule)
+                ['users', 'sessions', 'access', 'audit'].includes(targetModule)
               )
             )
               report(`forbidden module direction: ${target}`);

@@ -1,0 +1,62 @@
+export const AUDIT_ACTIONS = [
+  'auth.login',
+  'auth.logout',
+  'auth.password_changed',
+  'auth.profile_updated',
+  'admin.user_created',
+  'admin.user_updated',
+  'admin.user_deleted',
+  'admin.password_reset',
+  'admin.role_created',
+  'admin.role_updated',
+  'admin.role_deleted',
+  'admin.session_revoked',
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+export type AuditStatus = 'success' | 'failure';
+
+export interface AuditLogRecord {
+  readonly id: string;
+  readonly actorUserId: string | null;
+  readonly actorUsername: string;
+  readonly actorDisplayName: string;
+  readonly action: AuditAction;
+  readonly targetType: string;
+  readonly targetId: string | null;
+  readonly targetLabel: string;
+  readonly status: AuditStatus;
+  readonly ipAddress: string;
+  readonly userAgent: string;
+  readonly detail: Record<string, unknown>;
+  readonly createdAt: string;
+}
+
+export interface RecordAuditLogInput {
+  readonly actorUserId?: string | null;
+  readonly actorUsername: string;
+  readonly actorDisplayName?: string;
+  readonly action: AuditAction;
+  readonly targetType: string;
+  readonly targetId?: string | null;
+  readonly targetLabel?: string;
+  readonly status: AuditStatus;
+  readonly ipAddress?: string;
+  readonly userAgent?: string;
+  readonly detail?: Record<string, unknown>;
+}
+
+export interface AuditLogListQuery {
+  readonly keyword?: string;
+  readonly action?: string;
+  readonly status?: AuditStatus;
+  readonly dateFrom?: string;
+  readonly dateTo?: string;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface AuditLogListResult {
+  readonly records: readonly AuditLogRecord[];
+  readonly total: number;
+}

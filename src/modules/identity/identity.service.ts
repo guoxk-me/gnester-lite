@@ -17,6 +17,12 @@ import type {
   RoleRecord,
   UpdateRoleInput,
 } from '../access/access.types.js';
+import { AuditService } from '../audit/audit.service.js';
+import type {
+  AuditLogListQuery,
+  AuditLogListResult,
+  RecordAuditLogInput,
+} from '../audit/audit.types.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import type {
   CreatedSession,
@@ -50,9 +56,25 @@ export class IdentityService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(AuditService) private readonly audit: AuditService,
     @InjectPinoLogger(IdentityService.name)
     private readonly logger: PinoLogger,
   ) {}
+
+  private async recordAudit(input: RecordAuditLogInput): Promise<void> {
+    try {
+      await this.audit.record(input);
+    } catch (error) {
+      this.logger.warn(
+        { event: 'audit.write_failed', action: input.action, err: error },
+        'Failed to write audit log entry',
+      );
+    }
+  }
+
+  async listAuditLogs(query: AuditLogListQuery): Promise<AuditLogListResult> {
+    return this.audit.listLogs(query);
+  }
 
   toSessionPayload(
     session: SessionRecord,
@@ -132,6 +154,16 @@ export class IdentityService {
     const now = new Date();
     const user = await this.users.findAuthByUsername(username);
     if (!user) {
+      await this.recordAudit({
+        actorUsername: username,
+        action: 'auth.login',
+        targetType: 'session',
+        targetLabel: username,
+        status: 'failure',
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+        detail: { reason: 'INVALID_CREDENTIALS' },
+      });
       throw new AppError({
         status: 401,
         code: 'INVALID_CREDENTIALS',
@@ -140,6 +172,19 @@ export class IdentityService {
     }
     const matched = await verifyPassword(input.password, user.passwordHash);
     if (!matched) {
+      await this.recordAudit({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        actorDisplayName: user.displayName,
+        action: 'auth.login',
+        targetType: 'session',
+        targetId: user.id,
+        targetLabel: user.username,
+        status: 'failure',
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+        detail: { reason: 'INVALID_CREDENTIALS' },
+      });
       throw new AppError({
         status: 401,
         code: 'INVALID_CREDENTIALS',
@@ -147,6 +192,19 @@ export class IdentityService {
       });
     }
     if (!user.enabled) {
+      await this.recordAudit({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        actorDisplayName: user.displayName,
+        action: 'auth.login',
+        targetType: 'session',
+        targetId: user.id,
+        targetLabel: user.username,
+        status: 'failure',
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+        detail: { reason: 'ACCOUNT_DISABLED' },
+      });
       throw new AppError({
         status: 403,
         code: 'ACCOUNT_DISABLED',
@@ -158,6 +216,19 @@ export class IdentityService {
       user.tempPasswordExpiresAt &&
       new Date(user.tempPasswordExpiresAt).getTime() <= now.getTime()
     ) {
+      await this.recordAudit({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        actorDisplayName: user.displayName,
+        action: 'auth.login',
+        targetType: 'session',
+        targetId: user.id,
+        targetLabel: user.username,
+        status: 'failure',
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+        detail: { reason: 'TEMP_PASSWORD_EXPIRED' },
+      });
       throw new AppError({
         status: 401,
         code: 'TEMP_PASSWORD_EXPIRED',
@@ -179,6 +250,19 @@ export class IdentityService {
       ipAddress: input.ipAddress,
       now,
     });
+    await this.recordAudit({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      actorDisplayName: user.displayName,
+      action: 'auth.login',
+      targetType: 'session',
+      targetId: created.session.id,
+      targetLabel: user.username,
+      status: 'success',
+      ipAddress: input.ipAddress,
+      userAgent: input.userAgent,
+      detail: { remember: input.remember },
+    });
     this.logger.info(
       { event: 'auth.login', userId: user.id, remember: input.remember },
       'User signed in',
@@ -191,6 +275,18 @@ export class IdentityService {
 
   async logoutCurrent(principal: AuthenticatedPrincipal): Promise<void> {
     await this.sessions.revokeById(principal.session.id, principal.user.id);
+    await this.recordAudit({
+      actorUserId: principal.user.id,
+      actorUsername: principal.user.username,
+      actorDisplayName: principal.user.displayName,
+      action: 'auth.logout',
+      targetType: 'session',
+      targetId: principal.session.id,
+      targetLabel: principal.user.username,
+      status: 'success',
+      ipAddress: principal.session.ipAddress,
+      userAgent: principal.session.userAgent,
+    });
     this.logger.info(
       { event: 'auth.logout', userId: principal.user.id },
       'User signed out',
@@ -272,6 +368,18 @@ export class IdentityService {
       return { updatedUser, rotated };
     });
 
+    await this.recordAudit({
+      actorUserId: principal.user.id,
+      actorUsername: principal.user.username,
+      actorDisplayName: principal.user.displayName,
+      action: 'auth.password_changed',
+      targetType: 'user',
+      targetId: principal.user.id,
+      targetLabel: principal.user.username,
+      status: 'success',
+      ipAddress: principal.session.ipAddress,
+      userAgent: principal.session.userAgent,
+    });
     this.logger.info(
       { event: 'auth.password_changed', userId: principal.user.id },
       'User changed own password',
@@ -312,6 +420,22 @@ export class IdentityService {
       principal.user.id,
       input,
     );
+    await this.recordAudit({
+      actorUserId: principal.user.id,
+      actorUsername: principal.user.username,
+      actorDisplayName: updatedUser.displayName,
+      action: 'auth.profile_updated',
+      targetType: 'user',
+      targetId: principal.user.id,
+      targetLabel: principal.user.username,
+      status: 'success',
+      ipAddress: principal.session.ipAddress,
+      userAgent: principal.session.userAgent,
+      detail: {
+        displayName: updatedUser.displayName,
+        email: updatedUser.email,
+      },
+    });
     return this.toSessionPayload(
       principal.session,
       updatedUser,
@@ -435,6 +559,18 @@ export class IdentityService {
         message: '会话不存在或已失效',
       });
     }
+    await this.recordAudit({
+      actorUserId: principal.user.id,
+      actorUsername: principal.user.username,
+      actorDisplayName: principal.user.displayName,
+      action: 'admin.session_revoked',
+      targetType: 'session',
+      targetId: sessionId,
+      targetLabel: sessionId,
+      status: 'success',
+      ipAddress: principal.session.ipAddress,
+      userAgent: principal.session.userAgent,
+    });
     this.logger.info(
       {
         event: 'admin.session_revoked',
@@ -467,16 +603,64 @@ export class IdentityService {
     return role;
   }
 
-  async createRole(input: CreateRoleInput): Promise<RoleRecord> {
-    return this.access.createRole(input);
+  async createRole(
+    input: CreateRoleInput,
+    actor?: AuthenticatedPrincipal,
+  ): Promise<RoleRecord> {
+    const created = await this.access.createRole(input);
+    if (actor) {
+      await this.recordAudit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        actorDisplayName: actor.user.displayName,
+        action: 'admin.role_created',
+        targetType: 'role',
+        targetId: created.id,
+        targetLabel: `${created.name} (${created.code})`,
+        status: 'success',
+        ipAddress: actor.session.ipAddress,
+        userAgent: actor.session.userAgent,
+        detail: {
+          code: created.code,
+          permissions: created.permissions.map(
+            (p) => `${p.action}:${p.subject}`,
+          ),
+        },
+      });
+    }
+    return created;
   }
 
-  async updateRole(id: string, input: UpdateRoleInput): Promise<RoleRecord> {
-    return this.access.updateRole(id, input);
+  async updateRole(
+    id: string,
+    input: UpdateRoleInput,
+    actor?: AuthenticatedPrincipal,
+  ): Promise<RoleRecord> {
+    const updated = await this.access.updateRole(id, input);
+    if (actor) {
+      await this.recordAudit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        actorDisplayName: actor.user.displayName,
+        action: 'admin.role_updated',
+        targetType: 'role',
+        targetId: updated.id,
+        targetLabel: `${updated.name} (${updated.code})`,
+        status: 'success',
+        ipAddress: actor.session.ipAddress,
+        userAgent: actor.session.userAgent,
+        detail: {
+          permissions: updated.permissions.map(
+            (p) => `${p.action}:${p.subject}`,
+          ),
+        },
+      });
+    }
+    return updated;
   }
 
-  async deleteRole(id: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
+  async deleteRole(id: string, actor?: AuthenticatedPrincipal): Promise<void> {
+    const deleted = await this.dataSource.transaction(async (manager) => {
       const role = await this.access.findByIdForUpdate(id, manager);
       if (!role) {
         throw new AppError({
@@ -501,7 +685,22 @@ export class IdentityService {
         });
       }
       await this.access.deleteRole(id, manager);
+      return role;
     });
+    if (actor) {
+      await this.recordAudit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        actorDisplayName: actor.user.displayName,
+        action: 'admin.role_deleted',
+        targetType: 'role',
+        targetId: deleted.id,
+        targetLabel: `${deleted.name} (${deleted.code})`,
+        status: 'success',
+        ipAddress: actor.session.ipAddress,
+        userAgent: actor.session.userAgent,
+      });
+    }
   }
 
   // --- Super Admin: Users ---
@@ -545,13 +744,16 @@ export class IdentityService {
     return this.attachRole(user, roleMap);
   }
 
-  async createAdminUser(input: {
-    username: string;
-    displayName: string;
-    email: string | null;
-    roleId: string;
-    enabled: boolean;
-  }): Promise<CreateAdminUserResult> {
+  async createAdminUser(
+    input: {
+      username: string;
+      displayName: string;
+      email: string | null;
+      roleId: string;
+      enabled: boolean;
+    },
+    actor?: AuthenticatedPrincipal,
+  ): Promise<CreateAdminUserResult> {
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await hashPassword(temporaryPassword);
     const expiresAt = new Date(Date.now() + TEMP_PASSWORD_TTL_MS);
@@ -588,8 +790,24 @@ export class IdentityService {
     );
 
     const roleMap = new Map([[role.id, role]]);
+    const attached = this.attachRole(user, roleMap);
+    if (actor) {
+      await this.recordAudit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        actorDisplayName: actor.user.displayName,
+        action: 'admin.user_created',
+        targetType: 'user',
+        targetId: attached.id,
+        targetLabel: `${attached.displayName} (${attached.username})`,
+        status: 'success',
+        ipAddress: actor.session.ipAddress,
+        userAgent: actor.session.userAgent,
+        detail: { roleCode: role.code, enabled: attached.enabled },
+      });
+    }
     return {
-      user: this.attachRole(user, roleMap),
+      user: attached,
       temporaryPassword,
     };
   }
@@ -668,18 +886,35 @@ export class IdentityService {
     );
 
     const roleMap = new Map([[role.id, role]]);
-    return this.attachRole(updated, roleMap);
+    const attached = this.attachRole(updated, roleMap);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.user_updated',
+      targetType: 'user',
+      targetId: attached.id,
+      targetLabel: `${attached.displayName} (${attached.username})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { roleCode: role.code, enabled: attached.enabled },
+    });
+    return attached;
   }
 
-  async resetUserPassword(targetId: string): Promise<ResetPasswordResult> {
+  async resetUserPassword(
+    targetId: string,
+    actor?: AuthenticatedPrincipal,
+  ): Promise<ResetPasswordResult> {
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await hashPassword(temporaryPassword);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + TEMP_PASSWORD_TTL_MS);
 
-    await this.dataSource.transaction(async (manager) => {
-      const target = await this.users.findByIdForUpdate(targetId, manager);
-      if (!target) {
+    const target = await this.dataSource.transaction(async (manager) => {
+      const found = await this.users.findByIdForUpdate(targetId, manager);
+      if (!found) {
         throw new AppError({
           status: 404,
           code: 'USER_NOT_FOUND',
@@ -687,7 +922,7 @@ export class IdentityService {
         });
       }
       await this.users.updatePassword(
-        target.id,
+        found.id,
         {
           passwordHash,
           mustChangePassword: true,
@@ -695,9 +930,24 @@ export class IdentityService {
         },
         manager,
       );
-      await this.sessions.revokeAllForUser(target.id, now, manager);
+      await this.sessions.revokeAllForUser(found.id, now, manager);
+      return found;
     });
 
+    if (actor) {
+      await this.recordAudit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        actorDisplayName: actor.user.displayName,
+        action: 'admin.password_reset',
+        targetType: 'user',
+        targetId: target.id,
+        targetLabel: `${target.displayName} (${target.username})`,
+        status: 'success',
+        ipAddress: actor.session.ipAddress,
+        userAgent: actor.session.userAgent,
+      });
+    }
     this.logger.info(
       { event: 'admin.password_reset', targetUserId: targetId },
       'Admin reset user password',
@@ -720,7 +970,7 @@ export class IdentityService {
         message: '超级管理员不能删除自己',
       });
     }
-    await this.dataSource.transaction(async (manager) => {
+    const deletedTarget = await this.dataSource.transaction(async (manager) => {
       const superAdminRole = await this.access.ensureSuperAdminRole(manager);
       await this.access.findByIdForUpdate(superAdminRole.id, manager);
       const target = await this.users.findByIdForUpdate(targetId, manager);
@@ -746,6 +996,19 @@ export class IdentityService {
       }
       await this.sessions.revokeAllForUser(target.id, new Date(), manager);
       await this.users.deleteUser(target.id, manager);
+      return target;
+    });
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.user_deleted',
+      targetType: 'user',
+      targetId: deletedTarget.id,
+      targetLabel: `${deletedTarget.displayName} (${deletedTarget.username})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
     });
   }
 

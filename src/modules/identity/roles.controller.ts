@@ -8,11 +8,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { AppError } from '../../common/app-error.js';
 import { SuperAdminOnly } from '../../common/auth-decorators.js';
 import type { PermissionGrant } from '../access/access.types.js';
 import { IdentityService } from './identity.service.js';
+import type { AuthenticatedRequest } from './identity.types.js';
 
 function parsePositiveInt(
   raw: string | undefined,
@@ -80,7 +82,7 @@ export class RolesController {
   }
 
   @Post()
-  async create(@Body() body: unknown) {
+  async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input =
       typeof body === 'object' && body !== null
         ? (body as Record<string, unknown>)
@@ -107,17 +109,24 @@ export class RolesController {
       });
     }
 
-    const created = await this.identity.createRole({
-      code,
-      name,
-      description,
-      permissions,
-    });
+    const created = await this.identity.createRole(
+      {
+        code,
+        name,
+        description,
+        permissions,
+      },
+      request.principal,
+    );
     return { data: created };
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() body: unknown) {
+  async update(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
     const input =
       typeof body === 'object' && body !== null
         ? (body as Record<string, unknown>)
@@ -136,17 +145,21 @@ export class RolesController {
       });
     }
 
-    const updated = await this.identity.updateRole(id, {
-      name,
-      description,
-      permissions,
-    });
+    const updated = await this.identity.updateRole(
+      id,
+      {
+        name,
+        description,
+        permissions,
+      },
+      request.principal,
+    );
     return { data: updated };
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    await this.identity.deleteRole(id);
+  async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    await this.identity.deleteRole(id, request.principal);
     return { data: { deleted: true } };
   }
 }

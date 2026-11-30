@@ -8,6 +8,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
 import { InitIdentitySchema1764250000000 } from '../../src/database/migrations/1764250000000-InitIdentitySchema.js';
+import { CreateAuditLogsTable1764300000000 } from '../../src/database/migrations/1764300000000-CreateAuditLogsTable.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
@@ -41,7 +42,10 @@ beforeAll(async () => {
 
   migrationConnection = new DataSource({
     ...configureDatabase(configuration.database),
-    migrations: [InitIdentitySchema1764250000000],
+    migrations: [
+      InitIdentitySchema1764250000000,
+      CreateAuditLogsTable1764300000000,
+    ],
   });
   await migrationConnection.initialize();
   await migrationConnection.runMigrations();
@@ -242,6 +246,12 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', memberCtx2)
       .expect(403);
 
+    await request(http)
+      .get('/api/audit-logs')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
+
     // 10b. Super admin can list all active sessions and force-kick member's session
     const sessionsRes = await request(http)
       .get('/api/sessions')
@@ -319,6 +329,23 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('Cookie', rotatedCookie)
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
+
+    // 12b. Audit logs recorded all key security & admin actions
+    const auditRes = await request(http)
+      .get('/api/audit-logs?page=1&pageSize=50')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    const auditActions = (
+      auditRes.body.data.records as Array<{ action: string }>
+    ).map((entry) => entry.action);
+    expect(auditActions).toContain('auth.login');
+    expect(auditActions).toContain('auth.password_changed');
+    expect(auditActions).toContain('admin.role_created');
+    expect(auditActions).toContain('admin.user_created');
+    expect(auditActions).toContain('admin.session_revoked');
+    expect(auditActions).toContain('admin.user_deleted');
+    expect(auditActions).toContain('admin.role_deleted');
 
     // 13. Logout invalidates session
     await request(http)
