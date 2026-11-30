@@ -236,6 +236,41 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', memberCtx2)
       .expect(403);
 
+    await request(http)
+      .get('/api/sessions')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
+
+    // 10b. Super admin can list all active sessions and force-kick member's session
+    const sessionsRes = await request(http)
+      .get('/api/sessions')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    const activeSessions = sessionsRes.body.data.records as Array<{
+      id: string;
+      userId: string;
+      current: boolean;
+    }>;
+    const memberSession = activeSessions.find((s) => s.userId === memberId);
+    expect(memberSession).toBeTruthy();
+    expect(memberSession!.current).toBe(false);
+
+    await request(http)
+      .delete(`/api/sessions/${memberSession!.id}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
+    const kickedMemberSession = await request(http)
+      .get('/api/auth/session')
+      .set('Cookie', memberCookie2)
+      .expect(200);
+    expect(kickedMemberSession.body.data).toBeNull();
+
     // 11. Super admin cannot delete self or disable the last active super admin
     await request(http)
       .delete(`/api/users/${adminUserId}`)

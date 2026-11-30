@@ -7,11 +7,17 @@ import { AuthController } from './auth.controller.js';
 import { IdentityGuard } from './identity.guard.js';
 import { IdentityService } from './identity.service.js';
 import { RolesController } from './roles.controller.js';
+import { AdminSessionsController } from './sessions.controller.js';
 import { UsersController } from './users.controller.js';
 
 @Module({
   imports: [AccessModule, UsersModule, SessionsModule],
-  controllers: [AuthController, UsersController, RolesController],
+  controllers: [
+    AuthController,
+    UsersController,
+    RolesController,
+    AdminSessionsController,
+  ],
   providers: [
     IdentityService,
     {

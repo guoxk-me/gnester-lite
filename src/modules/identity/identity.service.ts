@@ -30,6 +30,9 @@ import type {
   UserRecord,
 } from '../users/users.types.js';
 import type {
+  AdminSessionListItem,
+  AdminSessionListQuery,
+  AdminSessionListResult,
   AdminUserListItem,
   AuthenticatedPrincipal,
   CreateAdminUserResult,
@@ -355,6 +358,91 @@ export class IdentityService {
     principal: AuthenticatedPrincipal,
   ): Promise<number> {
     return this.sessions.revokeAllForUser(principal.user.id);
+  }
+
+  // --- Super Admin: Online Sessions ---
+
+  async listAdminSessions(
+    principal: AuthenticatedPrincipal,
+    query: AdminSessionListQuery,
+  ): Promise<AdminSessionListResult> {
+    const activeSessions = await this.sessions.listActiveSessions();
+    if (!activeSessions.length) {
+      return { records: [], total: 0 };
+    }
+    const { records: allUsers } = await this.users.listUsers({
+      page: 1,
+      pageSize: 1000,
+    });
+    const { records: allRoles } = await this.access.listRoles({
+      page: 1,
+      pageSize: 1000,
+    });
+    const userMap = new Map(allUsers.map((user) => [user.id, user]));
+    const roleMap = new Map(allRoles.map((role) => [role.id, role]));
+
+    const enriched: AdminSessionListItem[] = [];
+    for (const session of activeSessions) {
+      const user = userMap.get(session.userId);
+      if (!user) continue;
+      const role = roleMap.get(user.roleId);
+      enriched.push({
+        id: session.id,
+        userId: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        roleName: role?.name ?? '',
+        isSuperAdmin: role ? this.access.isSuperAdminRole(role) : false,
+        remember: session.remember,
+        current: session.id === principal.session.id,
+        userAgent: session.userAgent,
+        ipAddress: session.ipAddress,
+        lastActiveAt: session.lastActiveAt.toISOString(),
+        idleExpiresAt: session.idleExpiresAt.toISOString(),
+        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+        createdAt: session.createdAt.toISOString(),
+      });
+    }
+
+    const keyword = query.keyword?.trim().toLowerCase() ?? '';
+    const filtered = keyword
+      ? enriched.filter(
+          (item) =>
+            item.username.toLowerCase().includes(keyword) ||
+            item.displayName.toLowerCase().includes(keyword) ||
+            item.ipAddress.toLowerCase().includes(keyword) ||
+            item.userAgent.toLowerCase().includes(keyword) ||
+            item.roleName.toLowerCase().includes(keyword),
+        )
+      : enriched;
+
+    const start = (query.page - 1) * query.pageSize;
+    return {
+      records: filtered.slice(start, start + query.pageSize),
+      total: filtered.length,
+    };
+  }
+
+  async revokeAdminSession(
+    principal: AuthenticatedPrincipal,
+    sessionId: string,
+  ): Promise<void> {
+    const revoked = await this.sessions.revokeAnyById(sessionId);
+    if (!revoked) {
+      throw new AppError({
+        status: 404,
+        code: 'SESSION_NOT_FOUND',
+        message: '会话不存在或已失效',
+      });
+    }
+    this.logger.info(
+      {
+        event: 'admin.session_revoked',
+        actorUserId: principal.user.id,
+        sessionId,
+      },
+      'Admin revoked active session',
+    );
   }
 
   // --- Super Admin: Roles ---

@@ -227,4 +227,33 @@ export class SessionsService {
       .execute();
     return result.affected ?? 0;
   }
+
+  async listActiveSessions(
+    now = new Date(),
+    manager?: EntityManager,
+  ): Promise<readonly SessionRecord[]> {
+    const entities = await this.repo(manager)
+      .createQueryBuilder('session')
+      .where('session.revokedAt IS NULL')
+      .andWhere('session.idleExpiresAt > :now', { now })
+      .andWhere('session.absoluteExpiresAt > :now', { now })
+      .orderBy('session.lastActiveAt', 'DESC')
+      .getMany();
+    return entities.map(toSessionRecord);
+  }
+
+  async revokeAnyById(
+    sessionId: string,
+    now = new Date(),
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    const result = await this.repo(manager)
+      .createQueryBuilder()
+      .update(SessionEntity)
+      .set({ revokedAt: now })
+      .where('id = :sessionId', { sessionId })
+      .andWhere('revoked_at IS NULL')
+      .execute();
+    return Boolean(result.affected);
+  }
 }

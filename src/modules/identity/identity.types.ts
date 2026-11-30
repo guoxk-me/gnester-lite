@@ -1,6 +1,9 @@
 import type { Request } from 'express';
 import type { PermissionGrant, RoleRecord } from '../access/access.types.js';
-import type { SessionRecord } from '../sessions/sessions.types.js';
+import type {
+  SessionRecord,
+  SessionSummary,
+} from '../sessions/sessions.types.js';
 import type { UserRecord } from '../users/users.types.js';
 
 export interface AuthenticatedPrincipal {
@@ -52,4 +55,23 @@ export interface InitAdminResult {
   readonly created: boolean;
   readonly username: string;
   readonly temporaryPassword?: string;
+}
+
+export interface AdminSessionListItem extends SessionSummary {
+  readonly userId: string;
+  readonly username: string;
+  readonly displayName: string;
+  readonly roleName: string;
+  readonly isSuperAdmin: boolean;
+}
+
+export interface AdminSessionListQuery {
+  readonly keyword?: string;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface AdminSessionListResult {
+  readonly records: readonly AdminSessionListItem[];
+  readonly total: number;
 }
