@@ -1,0 +1,176 @@
+# Gnester Lite
+
+基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 Gvueter Lite 前端。
+
+当前是基础工程：NestJS 12、原生 ESM、Express、TypeORM、PostgreSQL、严格 TypeScript、Vitest、Oxlint、Prettier。保留 Starter `GET /`，返回 `Hello World!`。业务模型、登录、会话和权限尚未实现。
+
+## 本地运行
+
+使用 Node 24.21.0–24.x、pnpm 10.28.0 和 Docker。
+
+```sh
+pnpm install --frozen-lockfile
+cp .env.example .env
+pnpm db:up
+pnpm start:dev
+```
+
+HTTP 默认 `127.0.0.1:3000`，数据库默认 `127.0.0.1:15432`。示例口令仅用于本地开发。
+
+## 目录职责
+
+```text
+config/default.yaml          单份非敏感配置内容
+src/
+  main.ts                    HTTP 启动、配置读取、信号与日志关闭
+  app.module.ts              根模块装配，消费已校验快照
+  app.controller.ts          保留的 Starter 示例
+  app.service.ts
+  config/configuration.ts    配置加载、显式覆盖、校验、类型
+  database/
+    database.config.ts       纯选项装配及显式实体登记
+    database.module.ts       Nest 连接生命周期
+    data-source.ts           独立迁移 CLI 入口
+  logging/                   Pino 配置、日志保护、请求关联及安全错误响应
+  health/                    最小存活／就绪探针
+test/
+  integration/               真实数据库、迁移和 ESM 启停验收
+  e2e/                       使用数据库替身的轻量 HTTP 验收
+  fixtures/                  显式测试配置与迁移验证实体
+scripts/                     边界检查、隔离测试和生产启动入口
+```
+
+只创建有实际内容的目录。后续业务归 `src/modules/identity|users|sessions|access`；中立且真正跨职责的契约归 `common`，业务 CLI 归 `commands`，项目迁移归 `database/migrations`。当前不预建空目录。
+
+## YAML 与环境变量
+
+使用直接声明的 `yaml@2.9.1`。优先级为 **进程环境 > 开发环境的可选 .env > config/default.yaml**。唯一 YAML 必须存在；不支持多环境 YAML 叠加或 `${VAR}` 插值。
+
+| env                               | YAML 路径                         | 约束                                                  |
+| --------------------------------- | --------------------------------- | ----------------------------------------------------- |
+| NODE_ENV                          | 不在 YAML 中                      | development（缺省）、production、test；先于 .env 决定 |
+| HOST / PORT                       | http.host / http.port             | HTTP 入口必填；端口 1–65535                           |
+| DATABASE_HOST / DATABASE_PORT     | database.host / database.port     | PostgreSQL 地址及端口                                 |
+| DATABASE_NAME / DATABASE_USERNAME | database.name / database.username | 非空字符串                                            |
+| DATABASE_PASSWORD                 | 禁止放进 YAML                     | 由 env 提供，不可空                                   |
+| DATABASE_SSL                      | database.ssl                      | env 仅接受 true / false；启用时使用驱动的证书校验     |
+
+生产不自动读取 `.env`；测试必须给加载器显式输入。`.env` 不能切换运行模式。配置读取不修改 `process.env`，Nest 的 ConfigService 不回退到未校验环境。HTTP 与迁移共用加载和选项装配；迁移不要求 HTTP 组，但仍拒绝已提供的非法 HTTP 配置。未知 YAML 字段、重复键、tag、alias、非法字段及空 env 覆盖都会失败，不能静默退回默认值。错误只给字段名，不打印配置内容。
+
+通过 `ConfigService<HttpConfiguration, true>` 读取启动时的快照；暂不支持热更新。禁止业务文件直接读取 env 或导入 CLI DataSource 来建立连接。
+
+### 生产交付
+
+```sh
+pnpm build
+# 由部署环境注入 DATABASE_PASSWORD 等参数
+pnpm start:prod
+```
+
+`start:prod` 明确设置生产模式。交付物须同时包含 `dist/`、`config/default.yaml`、生产依赖和 `package.json`；若用该脚本启动，还须包含 `scripts/start-production.mjs`。也可由部署环境设置 `NODE_ENV=production` 后运行 `node /absolute/bundle/dist/main.js`。
+
+配置默认位置从模块文件推导，不依赖工作目录。构建不会替你复制根 YAML；只复制 dist 的交付物无法启动。实际验收会复制 dist 与 config 到独立目录，从其他工作目录启动。
+
+### Compose 的边界
+
+Compose 独立消费 env，不读取应用 YAML。`DATABASE_NAME`、`DATABASE_USERNAME`、`DATABASE_PASSWORD` 是必填共享参数；`DATABASE_PORT` 是宿主机映射端口（默认 15432），容器内固定 5432。当前应用运行在宿主机；若以后进入容器，需要重新明确主机名和端口。
+
+Compose 项目为 `gnester-lite`，镜像为 `postgres:18.6-bookworm`，开发卷为 `gnester-lite_postgres-data`。修改初始化账号不会重写已有卷。`pnpm db:stop` 停止服务并保留卷。
+
+## 模块依赖与维护
+
+`identity → users / sessions / access`，只允许导入各模块明确公开的 `<module>.module.ts`、`<module>.service.ts`、`<module>.types.ts`。叶模块不互相依赖，不反向依赖 identity，类型导入也相同。直接公开文件导入，不引入 `public.ts`。
+
+实体与 Repository 由业务模块拥有。仅 `database/database.config.ts` 可通过检查器中的**精确实体文件清单**登记元数据；当前实体清单为空。业务使用 DI Repository/DataSource，不能导入最终 options 或 CLI 实例。跨模块事务将由 identity 协调，每个参与模块通过显式传入的同一 EntityManager 操作自身实体。
+
+config/common 不依赖业务或数据库装配；logging/health 不读取业务私有数据。根装配可以组合具体模块。集中测试也没有任意访问业务私有文件的豁免。
+
+新增能力的步骤：
+
+1. 确定拥有者、公开能力和调用方向，先扩展现有职责；确有新职责时再建模块。
+2. 小模块主要文件就近放置，只在真实分组需要时创建子目录；保持 Controller → Service → TypeORM。
+3. 在 `scripts/check-boundaries.mjs` 登记模块公开文件与必要的精确例外，增加对应违规反例；不要豁免整个目录。
+4. 有获准实施的实体后，再登记实体、生成并审阅迁移。标量 FK 元数据与数据库约束须一致。
+5. 普通单元测试就近；真实事务、迁移、跨模块和 HTTP 验收放集中测试目录。执行快速检查及阶段要求的完整验收。
+
+边界检查使用已有 TypeScript 解析器，覆盖直接／类型／动态导入、直接及先导入后导出的再导出、别名和路径变体、循环依赖；拒绝运行源码中的计算式动态导入。它负责文件依赖，不能证明运行时事务和授权正确，后续业务仍需行为测试。
+
+## 数据库迁移
+
+API 与 CLI 共用纯函数 `configureDatabase()` 和显式实体清单。`synchronize=false`、`migrationsRun=false`，应用启动不变更表结构。
+
+添加获准实施的业务实体后：
+
+```sh
+pnpm migration:generate src/database/migrations/DescribeBusinessChange
+pnpm migration:show
+pnpm migration:run
+pnpm migration:revert
+```
+
+每个命令先构建，再由 TypeORM CLI 加载 `dist/database/data-source.js`。生产迁移必须显式设置 `NODE_ENV=production` 并注入目标配置。生成的 SQL 必须审阅；执行和回退针对明确目标。当前没有业务迁移。
+
+## 日志和健康检查
+
+使用 Pino 10.4.0、nestjs-pino 5.3.1、pino-http 11.0.0；开发格式化使用 pino-pretty 13.2.0。日志写标准输出，配置初始化之前的失败使用同步 JSON 标准错误出口；由平台收集和保留，不在应用中维护日志文件或轮转。
+
+配置来源仍为进程 env > 开发 .env > YAML。根 YAML 的 `logging: {}` 表示采用按模式计算的默认值：
+
+| 配置           | env        | 默认与合法值                                                                |
+| -------------- | ---------- | --------------------------------------------------------------------------- |
+| logging.level  | LOG_LEVEL  | 开发 debug，生产／测试 info；trace、debug、info、warn、error、fatal、silent |
+| logging.format | LOG_FORMAT | 开发 pretty，生产／测试 json；json、pretty                                  |
+
+可在启动前调整，例如 `LOG_LEVEL=debug LOG_FORMAT=json pnpm start:dev`；非法值与空覆盖直接报错，没有远程调级接口。pretty 需要开发依赖；仅安装生产依赖时应使用 json，显式请求缺失的 pretty transport 会安全失败。`tslib` 是编译产物需要的生产依赖。
+
+业务代码直接注入 PinoLogger，采用“结构化对象＋说明文字”的调用方式，例如后续用户模块可使用：
+
+```ts
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+
+constructor(
+  @InjectPinoLogger(UsersService.name)
+  private readonly logger: PinoLogger,
+) {}
+
+this.logger.info(
+  { event: 'account.disabled', userId },
+  'Account disabled',
+);
+```
+
+统一字段为 `timestamp`（ISO 时间）、`level`（字符串）、`service`、`environment`、`pid`、`context`、`event`、`message`；请求内日志自动携带 `requestId`，无需传 Request。项目启动前建立唯一日志根，Nest 适配器和 PinoLogger 共享它。日志 ALS 只用于诊断，不作为身份、权限或事务来源。单进程只启动一个根应用；CLI／测试若自行创建应用，应显式创建 LoggingRuntime 并传给 AppModule.register，结束时依次调用 app.close 与 logging.close。
+
+请求日志在 body parser 之前建立上下文，每次由服务端生成 UUID，通过 `X-Request-Id` 返回，不信任外部传入值。每个请求只写一条 `http_request` 摘要，包含 method、路由模板、status、durationMs；未匹配路由只记 `<unmatched>`，异常中断记 499。普通完成摘要为 info，5xx／中断摘要为 warn；未预期的 5xx 异常由全局 filter 另写一条 error 诊断，摘要中不重复堆栈。常规 4xx 不自动记录堆栈；保留 Nest／Express 的合法状态，例如 413／415。
+
+成功完成的 GET／HEAD 存活及就绪探针不写访问摘要，失败或中断仍保留日志和请求关联。返回 503 的就绪失败没有抛异常时，只记录失败摘要，不伪造异常。
+
+诊断日志保留错误类型／代码、经过处理的摘要、最多 12 个调用位置及有界 cause／AggregateError；进程级未捕获异常和未处理 rejection 写 fatal，然后关闭应用并以状态 1 退出。业务不得“完整记录异常再原样抛给统一 filter”，避免同一异常重复输出；真正独立的降级／重试事件可记录自己的语义。
+
+统一保护逻辑会遮盖敏感字段、已知数据库口令、凭据 URL、Bearer／键值形式的秘密及 SQL 文本；异常只读取允许的诊断属性，忽略任意附加 SQL、参数及请求对象。字符串最多输出 2000 字符，对象最多 5 层／每层 40 个属性，数组最多 20 项，cause 最多 3 层、每个 AggregateError 最多 3 项。字段脱敏与文本清洗共同使用，不能自动识别任意无标记的敏感自由文本：调用者仍须使用安全固定消息与明确业务字段，禁止整包记录请求、响应、配置和身份凭据。
+
+HTTP 错误响应继续只含 statusCode／requestId。正常 SIGTERM／SIGINT 由 main 明确串行执行 app.close、写 shutdown_completed、刷新日志和关闭开发 worker，完成后退出码为 0；应用生命周期钩子仍由 app.close 执行。异常退出走同一关闭路径，退出码为 1。强制杀进程或断电不在刷新保证内。
+
+| 路由              | 正常                   | 不健康                          |
+| ----------------- | ---------------------- | ------------------------------- |
+| GET /health/live  | 200，`{"status":"ok"}` | 不检查数据库                    |
+| GET /health/ready | 200，`{"status":"ok"}` | 503，`{"status":"unavailable"}` |
+
+探针显式标记 `isPublic`，只公开最小状态；未来认证 guard 必须消费此标记。目前没有认证实现，不能把该标记视为其他接口已经受保护。
+
+就绪执行 SELECT 1，响应等待上限 1 秒，pg 查询读取期限 800ms；共用一个在途检查，避免超时后堆积查询，连接获取仍受数据库 5 秒超时约束。读取期限不是 SQL 强制取消保证；探针只运行无写入的固定查询，成功时归还连接；查询失败或读取超时后，先关闭该客户端再释放 QueryRunner，防止业务请求复用仍忙的连接。关闭期间就绪为不可用，数据库故障不使存活检查失败。首次数据库连接失败会阻止 Nest 启动，因此不能声称启动期间探针已经监听。
+
+## 验收
+
+```sh
+pnpm verify       # 类型、Lint、格式、边界与反例、单元、轻量 HTTP、构建
+pnpm verify:all   # 上述全部 + 真实隔离数据库、迁移和 ESM 启停
+```
+
+完整验收需要先 `pnpm db:up`。测试显式使用本地夹具默认账号；改过开发账号时通过 `TEST_DATABASE_PORT`、`TEST_DATABASE_USERNAME`、`TEST_DATABASE_PASSWORD` 提供测试凭据，账号需要创建数据库权限。不会读取 `.env` 或普通 `DATABASE_*` 来选择测试目标，地址固定 127.0.0.1。
+
+每次运行独立分配 `gnester_lite_test_<随机标识>` 数据库、`.test-dist/run-*` 编译／迁移目录和系统临时目录内的生产运行包。完整测试会用冻结锁文件、离线方式在该运行包安装仅生产依赖，先执行 pnpm install 确保本地 store 已准备；不会修改当前 checkout 的依赖。正常完成和测试失败都会清理本次资源，保留开发库和其他运行目录；强制杀进程等情况可能留下资源，应核对所属运行后再清理。相同 checkout 的集成测试可并发，普通 build/verify 仍应避免同时写共享 dist。
+
+真实验收覆盖 Nest 连接、健康变化、迁移生成／执行／插入／回退、跨工作目录 ESM 启动、忽略生产 `.env`、SIGTERM 最终日志刷新／连接释放、开发格式化 worker 关闭、无开发依赖的生产启动、配置／数据库／监听失败和进程级异常退出。迁移 fixture 的 `migration_probe` 仅是一次性验证表。
+
+单独执行：`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm check:boundaries`、`pnpm test`、`pnpm test:e2e`、`pnpm test:integration`。`pnpm format` 自动整理格式。验收不等于业务完成、提交、部署或生产验证，实际执行记录见共享 PRD。

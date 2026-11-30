@@ -1,0 +1,12 @@
+# AI modified: keep portable non-secret defaults separate from deployment credentials.
+http:
+  host: 127.0.0.1
+  port: 3000
+database:
+  host: 127.0.0.1
+  port: 15432
+  name: gnester_lite
+  username: gnester_lite
+  ssl: false
+# Omitted fields use development debug/pretty and production info/json.
+logging: {}
