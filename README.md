@@ -1,8 +1,8 @@
 # Gnester Lite
 
-基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 Gvueter Lite 前端。
+基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 [Gvueter Lite](../gvueter-lite) 前端组成完整的 Admin 全栈模板。
 
-当前是基础工程：NestJS 12、原生 ESM、Express、TypeORM、PostgreSQL、严格 TypeScript、Vitest、Oxlint、Prettier。保留 Starter `GET /`，返回 `Hello World!`。业务模型、登录、会话和权限尚未实现。
+技术栈：NestJS 12、原生 ESM、Express、TypeORM、PostgreSQL 18、严格 TypeScript、Vitest、Oxlint、Prettier。已内置完整的 Cookie 会话鉴权、同源 CSRF、`X-Auth-Context` 一致性校验、首次强制改密、RBAC 用户/角色管理、个人/全局在线会话管理及操作审计日志。
 
 ## 本地运行
 
@@ -12,10 +12,35 @@
 pnpm install --frozen-lockfile
 cp .env.example .env
 pnpm db:up
+pnpm migration:run
+pnpm admin:init        # 首次初始化超级管理员，终端打印一次性临时密码
 pnpm start:dev
 ```
 
-HTTP 默认 `127.0.0.1:3000`，数据库默认 `127.0.0.1:15432`。示例口令仅用于本地开发。
+HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm start:dev`），数据库默认 `127.0.0.1:15432`。若遗忘超管密码可运行 `pnpm admin:recover` 生成新的临时密码。
+
+## 已实现 API 概览
+
+- **鉴权与个人安全**：`GET /api/auth/session`、`POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/auth/change-password`、`PATCH /api/auth/profile`、`GET /api/auth/sessions`、`DELETE /api/auth/sessions/:id`、`DELETE /api/auth/sessions/others`、`DELETE /api/auth/sessions`
+- **系统管理（`@SuperAdminOnly()`）**：
+  - 用户管理：`GET/POST /api/users`、`GET/PATCH/DELETE /api/users/:id`、`POST /api/users/:id/reset-password`
+  - 角色管理：`GET /api/roles/permissions`、`GET/POST /api/roles`、`GET/PATCH/DELETE /api/roles/:id`
+  - 在线会话：`GET /api/sessions`、`DELETE /api/sessions/:id`
+  - 审计日志：`GET /api/audit-logs`
+- **探针**：`GET /health/live`、`GET /health/ready`
+
+## Docker 全栈一键部署
+
+与同级目录的 `../gvueter-lite` 配合，通过 [compose.prod.yaml](compose.prod.yaml) 一键启动 PostgreSQL + 后端 + 前端 Nginx（默认暴露 `http://127.0.0.1:8080`，Nginx 自动将 `/api/` 同源反代至 `backend:3000` 并保留 `Host` 头以通过 CSRF 校验）：
+
+```sh
+# 1. 构建并启动三层服务
+docker compose -f compose.prod.yaml up -d --build
+
+# 2. 执行数据库迁移并初始化超管账号（首次部署）
+docker compose -f compose.prod.yaml run --rm backend node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js
+docker compose -f compose.prod.yaml run --rm backend node dist/commands/admin-init.js
+```
 
 ## 目录职责
 
@@ -24,23 +49,31 @@ config/default.yaml          单份非敏感配置内容
 src/
   main.ts                    HTTP 启动、配置读取、信号与日志关闭
   app.module.ts              根模块装配，消费已校验快照
-  app.controller.ts          保留的 Starter 示例
-  app.service.ts
+  commands/                  运维 CLI（admin-init / admin-recover）
+  common/                    中立跨模块契约（AppError、密码、Token、鉴权装饰器）
   config/configuration.ts    配置加载、显式覆盖、校验、类型
   database/
     database.config.ts       纯选项装配及显式实体登记
     database.module.ts       Nest 连接生命周期
     data-source.ts           独立迁移 CLI 入口
+    migrations/              TypeORM 迁移脚本（Identity + AuditLogs）
   logging/                   Pino 配置、日志保护、请求关联及安全错误响应
   health/                    最小存活／就绪探针
+  modules/
+    identity/                登录、会话校验守卫、用户/角色/会话/审计控制器与编排服务
+    users/                   用户实体与仓储服务
+    sessions/                会话实体与生命周期服务
+    access/                  角色实体、权限目录与 RBAC 判断
+    audit/                   审计日志实体与读写服务
 test/
-  integration/               真实数据库、迁移和 ESM 启停验收
+  integration/               真实数据库、迁移、鉴权/RBAC/审计和 ESM 启停验收
   e2e/                       使用数据库替身的轻量 HTTP 验收
   fixtures/                  显式测试配置与迁移验证实体
 scripts/                     边界检查、隔离测试和生产启动入口
+.github/workflows/ci.yml     GitHub Actions CI（verify + 真库 integration）
 ```
 
-只创建有实际内容的目录。后续业务归 `src/modules/identity|users|sessions|access`；中立且真正跨职责的契约归 `common`，业务 CLI 归 `commands`，项目迁移归 `database/migrations`。当前不预建空目录。
+> 模块依赖边界：`identity → users / sessions / access / audit`，叶模块互不依赖、不反向依赖 `identity`，由 `pnpm check:boundaries` 强制校验。
 
 ## YAML 与环境变量
 
