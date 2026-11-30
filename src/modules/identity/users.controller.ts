@@ -39,6 +39,7 @@ export class UsersController {
     @Query('keyword') keyword?: string,
     @Query('enabledOnly') enabledOnly?: string,
     @Query('roleId') roleId?: string,
+    @Query('departmentId') departmentId?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
@@ -46,6 +47,7 @@ export class UsersController {
       keyword,
       enabledOnly: enabledOnly === 'true' || enabledOnly === '1',
       roleId: roleId?.trim() || undefined,
+      departmentId: departmentId?.trim() || undefined,
       page: parsePositiveInt(page, 1, 10_000),
       pageSize: parsePositiveInt(pageSize, 20, 100),
     });
@@ -69,6 +71,14 @@ export class UsersController {
     const displayName =
       typeof input.displayName === 'string' ? input.displayName.trim() : '';
     const roleId = typeof input.roleId === 'string' ? input.roleId.trim() : '';
+    const departmentId =
+      input.departmentId === null ||
+      input.departmentId === '' ||
+      input.departmentId === undefined
+        ? null
+        : typeof input.departmentId === 'string'
+          ? input.departmentId.trim()
+          : null;
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
     const email =
       input.email === null || input.email === '' || input.email === undefined
@@ -105,6 +115,7 @@ export class UsersController {
         displayName,
         email,
         roleId,
+        departmentId,
         enabled,
       },
       request.principal,
@@ -125,6 +136,14 @@ export class UsersController {
     const displayName =
       typeof input.displayName === 'string' ? input.displayName.trim() : '';
     const roleId = typeof input.roleId === 'string' ? input.roleId.trim() : '';
+    const departmentId =
+      input.departmentId === null ||
+      input.departmentId === '' ||
+      input.departmentId === undefined
+        ? null
+        : typeof input.departmentId === 'string'
+          ? input.departmentId.trim()
+          : null;
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
     const email =
       input.email === null || input.email === '' || input.email === undefined
@@ -159,6 +178,7 @@ export class UsersController {
         displayName,
         email,
         roleId,
+        departmentId,
         enabled,
       },
     );

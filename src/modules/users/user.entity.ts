@@ -23,6 +23,9 @@ export class UserEntity {
   @Column({ name: 'role_id', type: 'uuid' })
   roleId!: string;
 
+  @Column({ name: 'department_id', type: 'uuid', nullable: true })
+  departmentId!: string | null;
+
   @Column({ type: 'boolean', default: true })
   enabled!: boolean;
 

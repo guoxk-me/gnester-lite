@@ -1,5 +1,9 @@
 import type { Request } from 'express';
-import type { PermissionGrant, RoleRecord } from '../access/access.types.js';
+import type {
+  AppAbility,
+  PermissionGrant,
+  RoleRecord,
+} from '../access/access.types.js';
 import type {
   SessionRecord,
   SessionSummary,
@@ -15,6 +19,7 @@ export interface AuthenticatedPrincipal {
 
 export interface AuthenticatedRequest extends Request {
   principal?: AuthenticatedPrincipal;
+  ability?: AppAbility;
 }
 
 export interface SessionResponsePayload {
@@ -38,6 +43,7 @@ export interface AdminUserListItem extends UserRecord {
   readonly roleCode: string;
   readonly roleName: string;
   readonly isSuperAdmin: boolean;
+  readonly departmentName: string | null;
 }
 
 export interface CreateAdminUserResult {

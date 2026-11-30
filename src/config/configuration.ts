@@ -24,11 +24,17 @@ export interface DatabaseConfiguration {
   readonly password: string;
   readonly ssl: boolean;
 }
+export interface StorageConfiguration {
+  readonly driver: 'local';
+  readonly localDir: string;
+  readonly maxFileSizeBytes: number;
+}
 export interface HttpConfiguration {
   readonly mode: RuntimeMode;
   readonly logging: LoggingConfiguration;
   readonly http: Readonly<{ host: string; port: number }>;
   readonly database: DatabaseConfiguration;
+  readonly storage: StorageConfiguration;
 }
 export interface DatabaseEntryConfiguration {
   readonly mode: RuntimeMode;
@@ -143,7 +149,16 @@ export function readConfiguration(
   } catch {
     return invalid('YAML');
   }
-  const root = objectFields(yaml, ['http', 'database', 'logging'], 'YAML root');
+  const root = objectFields(
+    yaml,
+    ['http', 'database', 'logging', 'storage'],
+    'YAML root',
+  );
+  const storage = objectFields(
+    Object.hasOwn(root, 'storage') ? root.storage : {},
+    ['driver', 'localDir', 'maxFileSizeMb'],
+    'storage',
+  );
   const logging = objectFields(
     Object.hasOwn(root, 'logging') ? root.logging : {},
     ['level', 'format'],
@@ -204,6 +219,21 @@ export function readConfiguration(
     booleanField(env.DATABASE_SSL, 'DATABASE_SSL');
   if (env.LOG_LEVEL !== undefined) loggingField(env.LOG_LEVEL, 'level');
   if (env.LOG_FORMAT !== undefined) loggingField(env.LOG_FORMAT, 'format');
+  const rawStorageDriver = env.STORAGE_DRIVER ?? storage.driver ?? 'local';
+  if (rawStorageDriver !== 'local') invalid('STORAGE_DRIVER');
+  const rawLocalDir = env.STORAGE_LOCAL_DIR ?? storage.localDir ?? 'uploads';
+  const localDirText = textField(rawLocalDir, 'STORAGE_LOCAL_DIR');
+  const resolvedLocalDir = resolve(rootDirectory, localDirText);
+  const rawMaxMb = env.STORAGE_MAX_FILE_SIZE_MB ?? storage.maxFileSizeMb ?? 10;
+  const maxMb = Number(rawMaxMb);
+  if (!Number.isFinite(maxMb) || maxMb < 1 || maxMb > 100) {
+    invalid('STORAGE_MAX_FILE_SIZE_MB');
+  }
+  const storageConfiguration: StorageConfiguration = Object.freeze({
+    driver: 'local',
+    localDir: resolvedLocalDir,
+    maxFileSizeBytes: Math.floor(maxMb * 1024 * 1024),
+  });
   const loggingConfiguration = Object.freeze({
     level: loggingField(
       env.LOG_LEVEL ??
@@ -243,5 +273,6 @@ export function readConfiguration(
       host: textField(env.HOST ?? http.host, 'HOST'),
       port: portField(env.PORT ?? http.port, 'PORT'),
     }),
+    storage: storageConfiguration,
   });
 }

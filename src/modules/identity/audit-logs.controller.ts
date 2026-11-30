@@ -1,5 +1,5 @@
 import { Controller, Get, Inject, Query } from '@nestjs/common';
-import { SuperAdminOnly } from '../../common/auth-decorators.js';
+import { RequirePermission } from '../../common/auth-decorators.js';
 import type { AuditStatus } from '../audit/audit.types.js';
 import { IdentityService } from './identity.service.js';
 
@@ -14,7 +14,7 @@ function parsePositiveInt(
   return Math.min(parsed, max);
 }
 
-@SuperAdminOnly()
+@RequirePermission('read', 'AuditLog')
 @Controller('api/audit-logs')
 export class AuditLogsController {
   constructor(

@@ -20,6 +20,7 @@ function toUserRecord(entity: UserEntity): UserRecord {
     displayName: entity.displayName,
     email: entity.email,
     roleId: entity.roleId,
+    departmentId: entity.departmentId ?? null,
     enabled: entity.enabled,
     mustChangePassword: entity.mustChangePassword,
     tempPasswordExpiresAt: entity.tempPasswordExpiresAt
@@ -118,6 +119,14 @@ export class UsersService {
     if (query.roleId) {
       qb.andWhere('user.roleId = :roleId', { roleId: query.roleId });
     }
+    if (query.departmentIds) {
+      if (!query.departmentIds.length) {
+        return { records: [], total: 0 };
+      }
+      qb.andWhere('user.department_id IN (:...departmentIds)', {
+        departmentIds: query.departmentIds,
+      });
+    }
     qb.orderBy('user.createdAt', 'DESC')
       .addOrderBy('user.id', 'ASC')
       .skip((query.page - 1) * query.pageSize)
@@ -153,6 +162,7 @@ export class UsersService {
       displayName: input.displayName.trim(),
       email: input.email ? input.email.trim() : null,
       roleId: input.roleId,
+      departmentId: input.departmentId ?? null,
       enabled: input.enabled,
       passwordHash: input.passwordHash,
       mustChangePassword: input.mustChangePassword,
@@ -179,6 +189,9 @@ export class UsersService {
     entity.displayName = input.displayName.trim();
     entity.email = input.email ? input.email.trim() : null;
     entity.roleId = input.roleId;
+    if (input.departmentId !== undefined) {
+      entity.departmentId = input.departmentId;
+    }
     entity.enabled = input.enabled;
     const saved = await repository.save(entity);
     return toUserRecord(saved);
@@ -234,5 +247,61 @@ export class UsersService {
         message: '用户不存在',
       });
     }
+  }
+
+  async countByDepartmentId(
+    departmentId: string,
+    manager?: EntityManager,
+  ): Promise<number> {
+    return this.repo(manager).count({ where: { departmentId } });
+  }
+
+  async countByDepartmentIds(
+    manager?: EntityManager,
+  ): Promise<Map<string, number>> {
+    const rows = await this.repo(manager)
+      .createQueryBuilder('user')
+      .select('user.department_id', 'departmentId')
+      .addSelect('COUNT(*)::int', 'count')
+      .where('user.department_id IS NOT NULL')
+      .groupBy('user.department_id')
+      .getRawMany<{ departmentId: string; count: number | string }>();
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      map.set(row.departmentId, Number(row.count) || 0);
+    }
+    return map;
+  }
+
+  async listEnabledUserIds(
+    filter?: {
+      readonly roleIds?: readonly string[];
+      readonly departmentIds?: readonly string[];
+      readonly userIds?: readonly string[];
+    },
+    manager?: EntityManager,
+  ): Promise<readonly string[]> {
+    const qb = this.repo(manager)
+      .createQueryBuilder('user')
+      .select('user.id', 'id')
+      .where('user.enabled = true');
+
+    if (filter?.roleIds) {
+      if (!filter.roleIds.length) return [];
+      qb.andWhere('user.role_id IN (:...roleIds)', { roleIds: filter.roleIds });
+    }
+    if (filter?.departmentIds) {
+      if (!filter.departmentIds.length) return [];
+      qb.andWhere('user.department_id IN (:...departmentIds)', {
+        departmentIds: filter.departmentIds,
+      });
+    }
+    if (filter?.userIds) {
+      if (!filter.userIds.length) return [];
+      qb.andWhere('user.id IN (:...userIds)', { userIds: filter.userIds });
+    }
+
+    const rows = await qb.getRawMany<{ id: string }>();
+    return rows.map((row) => row.id);
   }
 }

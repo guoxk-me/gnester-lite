@@ -1,0 +1,221 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { AppError } from '../../common/app-error.js';
+import type {
+  HttpConfiguration,
+  StorageConfiguration,
+} from '../../config/configuration.js';
+import {
+  ALLOWED_FILE_MIME_TYPES,
+  type StorageDriver,
+  type StoredFileContentResult,
+  type StoredFileDto,
+  type StoredFileListQuery,
+  type StoredFileListResult,
+  type UploadStoredFileInput,
+} from './files.types.js';
+import { LocalDiskStorageDriver } from './local-disk.driver.js';
+import { StoredFileEntity } from './stored-file.entity.js';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ALLOWED_MIME_SET = new Set<string>(ALLOWED_FILE_MIME_TYPES);
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+function sanitizeExtension(originalName: string): string {
+  const raw = extname(originalName).toLowerCase();
+  if (!raw || raw.length > 12 || !/^\.[a-z0-9]+$/.test(raw)) return '';
+  return raw;
+}
+
+function inferCategory(mimeType: string, requested?: string): string {
+  const trimmed = requested?.trim();
+  if (trimmed && trimmed.length <= 64) return trimmed;
+  if (mimeType.startsWith('image/')) return 'image';
+  if (
+    mimeType === 'application/pdf' ||
+    mimeType.startsWith('text/') ||
+    mimeType.includes('document') ||
+    mimeType.includes('sheet') ||
+    mimeType.includes('presentation')
+  ) {
+    return 'document';
+  }
+  return 'general';
+}
+
+function toDto(entity: StoredFileEntity): StoredFileDto {
+  return {
+    id: entity.id,
+    storageDriver: entity.storageDriver,
+    originalName: entity.originalName,
+    mimeType: entity.mimeType,
+    sizeBytes: Number(entity.sizeBytes) || 0,
+    sha256: entity.sha256,
+    category: entity.category,
+    uploaderId: entity.uploaderId,
+    uploaderName: entity.uploaderName,
+    url: `/api/files/${entity.id}/content`,
+    downloadUrl: `/api/files/${entity.id}/content?download=1`,
+    createdAt: entity.createdAt.toISOString(),
+  };
+}
+
+@Injectable()
+export class FilesService {
+  private readonly storage: StorageConfiguration;
+  private readonly driver: StorageDriver;
+
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    @Inject(ConfigService)
+    configService: ConfigService<HttpConfiguration, true>,
+  ) {
+    this.storage = configService.get('storage', { infer: true });
+    this.driver = new LocalDiskStorageDriver(this.storage.localDir);
+  }
+
+  private repo(manager?: EntityManager): Repository<StoredFileEntity> {
+    return (manager ?? this.dataSource.manager).getRepository(StoredFileEntity);
+  }
+
+  getMaxFileSizeBytes(): number {
+    return this.storage.maxFileSizeBytes;
+  }
+
+  async uploadFile(input: UploadStoredFileInput): Promise<StoredFileDto> {
+    const mimeType = input.mimeType.trim().toLowerCase();
+    if (!ALLOWED_MIME_SET.has(mimeType)) {
+      throw new AppError({
+        status: 400,
+        code: 'FILE_TYPE_NOT_ALLOWED',
+        message: `不支持的文件类型：${mimeType || 'unknown'}`,
+      });
+    }
+    if (!input.buffer.length) {
+      throw new AppError({
+        status: 400,
+        code: 'FILE_EMPTY',
+        message: '上传文件不能为空',
+      });
+    }
+    if (input.buffer.length > this.storage.maxFileSizeBytes) {
+      const maxMb = Math.round(this.storage.maxFileSizeBytes / (1024 * 1024));
+      throw new AppError({
+        status: 413,
+        code: 'FILE_TOO_LARGE',
+        message: `文件大小不能超过 ${maxMb} MB`,
+      });
+    }
+
+    const now = new Date();
+    const year = String(now.getUTCFullYear());
+    const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const ext = sanitizeExtension(input.originalName);
+    const storageKey = `${year}/${month}/${randomUUID()}${ext}`;
+    const sha256 = createHash('sha256').update(input.buffer).digest('hex');
+
+    await this.driver.put(storageKey, input.buffer);
+
+    try {
+      const entity = this.repo().create({
+        storageDriver: this.driver.name,
+        storageKey,
+        originalName: input.originalName.slice(0, 255) || 'untitled',
+        mimeType,
+        sizeBytes: String(input.buffer.length),
+        sha256,
+        category: inferCategory(mimeType, input.category),
+        uploaderId: input.uploaderId,
+        uploaderName: input.uploaderName,
+      });
+      const saved = await this.repo().save(entity);
+      return toDto(saved);
+    } catch (error) {
+      await this.driver.delete(storageKey).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async listFiles(query: StoredFileListQuery): Promise<StoredFileListResult> {
+    const qb = this.repo().createQueryBuilder('file');
+
+    const keyword = query.keyword?.trim();
+    if (keyword) {
+      qb.andWhere(
+        '(file.original_name ILIKE :pattern OR file.uploader_name ILIKE :pattern OR file.mime_type ILIKE :pattern)',
+        { pattern: `%${keyword}%` },
+      );
+    }
+
+    const category = query.category?.trim();
+    if (category) {
+      qb.andWhere('file.category = :category', { category });
+    }
+
+    const mimePrefix = query.mimePrefix?.trim();
+    if (mimePrefix) {
+      qb.andWhere('file.mime_type LIKE :mimePrefix', {
+        mimePrefix: `${mimePrefix}%`,
+      });
+    }
+
+    const skip = (query.page - 1) * query.pageSize;
+    qb.orderBy('file.created_at', 'DESC').skip(skip).take(query.pageSize);
+
+    const [rows, total] = await qb.getManyAndCount();
+    return {
+      records: rows.map(toDto),
+      total,
+    };
+  }
+
+  async getFileContent(id: string): Promise<StoredFileContentResult> {
+    if (!isUuid(id)) {
+      throw new AppError({
+        status: 404,
+        code: 'FILE_NOT_FOUND',
+        message: '文件不存在',
+      });
+    }
+    const entity = await this.repo().findOne({ where: { id } });
+    if (!entity) {
+      throw new AppError({
+        status: 404,
+        code: 'FILE_NOT_FOUND',
+        message: '文件不存在',
+      });
+    }
+    return {
+      file: toDto(entity),
+      stream: this.driver.getStream(entity.storageKey),
+    };
+  }
+
+  async deleteFile(id: string): Promise<StoredFileDto> {
+    if (!isUuid(id)) {
+      throw new AppError({
+        status: 404,
+        code: 'FILE_NOT_FOUND',
+        message: '文件不存在',
+      });
+    }
+    const entity = await this.repo().findOne({ where: { id } });
+    if (!entity) {
+      throw new AppError({
+        status: 404,
+        code: 'FILE_NOT_FOUND',
+        message: '文件不存在',
+      });
+    }
+    await this.repo().delete({ id });
+    await this.driver.delete(entity.storageKey).catch(() => undefined);
+    return toDto(entity);
+  }
+}

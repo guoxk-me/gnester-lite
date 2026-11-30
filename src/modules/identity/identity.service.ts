@@ -10,6 +10,7 @@ import {
 } from '../../common/password.js';
 import { AccessService } from '../access/access.service.js';
 import type {
+  AppAbility,
   CreateRoleInput,
   PermissionCatalogItem,
   RoleListQuery,
@@ -23,6 +24,44 @@ import type {
   AuditLogListResult,
   RecordAuditLogInput,
 } from '../audit/audit.types.js';
+import { DepartmentsService } from '../departments/departments.service.js';
+import type {
+  CreateDepartmentInput,
+  DepartmentRecord,
+  DepartmentTreeNode,
+  UpdateDepartmentInput,
+} from '../departments/departments.types.js';
+import { DictsService } from '../dicts/dicts.service.js';
+import type {
+  CreateDictItemInput,
+  CreateDictTypeInput,
+  DictItemListQuery,
+  DictItemListResult,
+  DictItemRecord,
+  DictOptionItem,
+  DictTypeListQuery,
+  DictTypeListResult,
+  DictTypeRecord,
+  UpdateDictItemInput,
+  UpdateDictTypeInput,
+} from '../dicts/dicts.types.js';
+import { FilesService } from '../files/files.service.js';
+import type {
+  StoredFileContentResult,
+  StoredFileDto,
+  StoredFileListQuery,
+  StoredFileListResult,
+} from '../files/files.types.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import type {
+  AnnouncementItemDto,
+  AnnouncementListQuery,
+  AnnouncementListResult,
+  AnnouncementTargetScope,
+  NotificationItemDto,
+  NotificationListQuery,
+  NotificationListResult,
+} from '../notifications/notifications.types.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import type {
   CreatedSession,
@@ -57,6 +96,12 @@ export class IdentityService {
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(DepartmentsService)
+    private readonly departments: DepartmentsService,
+    @Inject(DictsService) private readonly dicts: DictsService,
+    @Inject(FilesService) private readonly files: FilesService,
+    @Inject(NotificationsService)
+    private readonly notifications: NotificationsService,
     @InjectPinoLogger(IdentityService.name)
     private readonly logger: PinoLogger,
   ) {}
@@ -74,6 +119,159 @@ export class IdentityService {
 
   async listAuditLogs(query: AuditLogListQuery): Promise<AuditLogListResult> {
     return this.audit.listLogs(query);
+  }
+
+  // --- Data Dictionaries ---
+
+  async listDictOptionsByCode(
+    code: string,
+  ): Promise<readonly DictOptionItem[]> {
+    return this.dicts.listEnabledOptionsByCode(code);
+  }
+
+  async listDictTypes(query: DictTypeListQuery): Promise<DictTypeListResult> {
+    return this.dicts.listTypes(query);
+  }
+
+  async createDictType(
+    input: CreateDictTypeInput,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DictTypeRecord> {
+    const created = await this.dicts.createType(input);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.dict_type_created',
+      targetType: 'dict_type',
+      targetId: created.id,
+      targetLabel: `${created.name} (${created.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { code: created.code, enabled: created.enabled },
+    });
+    return created;
+  }
+
+  async updateDictType(
+    id: string,
+    input: UpdateDictTypeInput,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DictTypeRecord> {
+    const updated = await this.dicts.updateType(id, input);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.dict_type_updated',
+      targetType: 'dict_type',
+      targetId: updated.id,
+      targetLabel: `${updated.name} (${updated.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { enabled: updated.enabled },
+    });
+    return updated;
+  }
+
+  async deleteDictType(
+    id: string,
+    actor: AuthenticatedPrincipal,
+  ): Promise<void> {
+    const deleted = await this.dicts.deleteType(id);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.dict_type_deleted',
+      targetType: 'dict_type',
+      targetId: deleted.id,
+      targetLabel: `${deleted.name} (${deleted.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+    });
+  }
+
+  async listDictItems(query: DictItemListQuery): Promise<DictItemListResult> {
+    return this.dicts.listItems(query);
+  }
+
+  async createDictItem(
+    input: CreateDictItemInput,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DictItemRecord> {
+    const created = await this.dicts.createItem(input);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.dict_item_created',
+      targetType: 'dict_item',
+      targetId: created.id,
+      targetLabel: `${created.label} (${created.value})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: {
+        dictTypeId: created.dictTypeId,
+        sortOrder: created.sortOrder,
+        color: created.color,
+        enabled: created.enabled,
+      },
+    });
+    return created;
+  }
+
+  async updateDictItem(
+    dictTypeId: string,
+    itemId: string,
+    input: UpdateDictItemInput,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DictItemRecord> {
+    const updated = await this.dicts.updateItem(dictTypeId, itemId, input);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.dict_item_updated',
+      targetType: 'dict_item',
+      targetId: updated.id,
+      targetLabel: `${updated.label} (${updated.value})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: {
+        dictTypeId: updated.dictTypeId,
+        sortOrder: updated.sortOrder,
+        color: updated.color,
+        enabled: updated.enabled,
+      },
+    });
+    return updated;
+  }
+
+  async deleteDictItem(
+    dictTypeId: string,
+    itemId: string,
+    actor: AuthenticatedPrincipal,
+  ): Promise<void> {
+    const deleted = await this.dicts.deleteItem(dictTypeId, itemId);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.dict_item_deleted',
+      targetType: 'dict_item',
+      targetId: deleted.id,
+      targetLabel: `${deleted.label} (${deleted.value})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { dictTypeId: deleted.dictTypeId },
+    });
   }
 
   toSessionPayload(
@@ -126,6 +324,10 @@ export class IdentityService {
       role,
       isSuperAdmin: this.access.isSuperAdminRole(role),
     };
+  }
+
+  createAbilityForPrincipal(principal: AuthenticatedPrincipal): AppAbility {
+    return this.access.createAbilityForRole(principal.role);
   }
 
   hasPermission(
@@ -551,6 +753,7 @@ export class IdentityService {
     principal: AuthenticatedPrincipal,
     sessionId: string,
   ): Promise<void> {
+    const existing = await this.sessions.findById(sessionId);
     const revoked = await this.sessions.revokeAnyById(sessionId);
     if (!revoked) {
       throw new AppError({
@@ -558,6 +761,14 @@ export class IdentityService {
         code: 'SESSION_NOT_FOUND',
         message: '会话不存在或已失效',
       });
+    }
+    if (existing && existing.userId !== principal.user.id) {
+      await this.sendSecurityNotification(
+        existing.userId,
+        '设备会话已被管理员下线',
+        `管理员 ${principal.user.displayName} 已将您的一个登录会话（IP: ${existing.ipAddress}）强制下线。如非预期操作，请及时修改密码。`,
+        '/notifications',
+      );
     }
     await this.recordAudit({
       actorUserId: principal.user.id,
@@ -705,28 +916,44 @@ export class IdentityService {
 
   // --- Super Admin: Users ---
 
-  private attachRole(
+  private attachRoleAndDepartment(
     user: UserRecord,
     roleMap: Map<string, RoleRecord>,
+    deptMap: Map<string, DepartmentRecord>,
   ): AdminUserListItem {
     const role = roleMap.get(user.roleId);
+    const dept = user.departmentId ? deptMap.get(user.departmentId) : undefined;
     return {
       ...user,
       roleCode: role?.code ?? '',
       roleName: role?.name ?? '',
       isSuperAdmin: role ? this.access.isSuperAdminRole(role) : false,
+      departmentName: dept?.name ?? null,
     };
   }
 
   async listUsers(
-    query: UserListQuery,
+    query: UserListQuery & { readonly departmentId?: string },
   ): Promise<{ records: readonly AdminUserListItem[]; total: number }> {
-    const result = await this.users.listUsers(query);
-    const roleMap = await this.access.findByIds(
-      result.records.map((u) => u.roleId),
-    );
+    const departmentIds = query.departmentId
+      ? await this.departments.getSubtreeIds([query.departmentId])
+      : undefined;
+    const result = await this.users.listUsers({
+      ...query,
+      departmentIds,
+    });
+    const [roleMap, deptMap] = await Promise.all([
+      this.access.findByIds(result.records.map((u) => u.roleId)),
+      this.departments.findByIds(
+        result.records
+          .map((u) => u.departmentId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ]);
     return {
-      records: result.records.map((user) => this.attachRole(user, roleMap)),
+      records: result.records.map((user) =>
+        this.attachRoleAndDepartment(user, roleMap, deptMap),
+      ),
       total: result.total,
     };
   }
@@ -740,8 +967,13 @@ export class IdentityService {
         message: '用户不存在',
       });
     }
-    const roleMap = await this.access.findByIds([user.roleId]);
-    return this.attachRole(user, roleMap);
+    const [roleMap, deptMap] = await Promise.all([
+      this.access.findByIds([user.roleId]),
+      user.departmentId
+        ? this.departments.findByIds([user.departmentId])
+        : Promise.resolve(new Map<string, DepartmentRecord>()),
+    ]);
+    return this.attachRoleAndDepartment(user, roleMap, deptMap);
   }
 
   async createAdminUser(
@@ -750,6 +982,7 @@ export class IdentityService {
       displayName: string;
       email: string | null;
       roleId: string;
+      departmentId?: string | null;
       enabled: boolean;
     },
     actor?: AuthenticatedPrincipal,
@@ -758,7 +991,7 @@ export class IdentityService {
     const passwordHash = await hashPassword(temporaryPassword);
     const expiresAt = new Date(Date.now() + TEMP_PASSWORD_TTL_MS);
 
-    const { user, role } = await this.dataSource.transaction(
+    const { user, role, department } = await this.dataSource.transaction(
       async (manager) => {
         const lockedRole = await this.access.findByIdForUpdate(
           input.roleId,
@@ -772,12 +1005,28 @@ export class IdentityService {
             fieldErrors: { roleId: '所选角色不存在' },
           });
         }
+        let resolvedDepartment: DepartmentRecord | null = null;
+        if (input.departmentId) {
+          resolvedDepartment = await this.departments.findById(
+            input.departmentId,
+            manager,
+          );
+          if (!resolvedDepartment) {
+            throw new AppError({
+              status: 400,
+              code: 'DEPARTMENT_NOT_FOUND',
+              message: '所选部门不存在',
+              fieldErrors: { departmentId: '所选部门不存在' },
+            });
+          }
+        }
         const created = await this.users.createUser(
           {
             username: input.username,
             displayName: input.displayName,
             email: input.email,
             roleId: lockedRole.id,
+            departmentId: resolvedDepartment?.id ?? null,
             enabled: input.enabled,
             passwordHash,
             mustChangePassword: true,
@@ -785,12 +1034,19 @@ export class IdentityService {
           },
           manager,
         );
-        return { user: created, role: lockedRole };
+        return {
+          user: created,
+          role: lockedRole,
+          department: resolvedDepartment,
+        };
       },
     );
 
     const roleMap = new Map([[role.id, role]]);
-    const attached = this.attachRole(user, roleMap);
+    const deptMap = department
+      ? new Map([[department.id, department]])
+      : new Map<string, DepartmentRecord>();
+    const attached = this.attachRoleAndDepartment(user, roleMap, deptMap);
     if (actor) {
       await this.recordAudit({
         actorUserId: actor.user.id,
@@ -803,7 +1059,11 @@ export class IdentityService {
         status: 'success',
         ipAddress: actor.session.ipAddress,
         userAgent: actor.session.userAgent,
-        detail: { roleCode: role.code, enabled: attached.enabled },
+        detail: {
+          roleCode: role.code,
+          departmentId: attached.departmentId,
+          enabled: attached.enabled,
+        },
       });
     }
     return {
@@ -819,10 +1079,11 @@ export class IdentityService {
       displayName: string;
       email: string | null;
       roleId: string;
+      departmentId?: string | null;
       enabled: boolean;
     },
   ): Promise<AdminUserListItem> {
-    const { updated, role } = await this.dataSource.transaction(
+    const { updated, role, department } = await this.dataSource.transaction(
       async (manager) => {
         const superAdminRole = await this.access.ensureSuperAdminRole(manager);
         // Consistent lock order: lock super_admin role first, then target role, then target user.
@@ -838,6 +1099,21 @@ export class IdentityService {
             message: '所选角色不存在',
             fieldErrors: { roleId: '所选角色不存在' },
           });
+        }
+        let resolvedDepartment: DepartmentRecord | null = null;
+        if (input.departmentId) {
+          resolvedDepartment = await this.departments.findById(
+            input.departmentId,
+            manager,
+          );
+          if (!resolvedDepartment) {
+            throw new AppError({
+              status: 400,
+              code: 'DEPARTMENT_NOT_FOUND',
+              message: '所选部门不存在',
+              fieldErrors: { departmentId: '所选部门不存在' },
+            });
+          }
         }
         const target = await this.users.findByIdForUpdate(targetId, manager);
         if (!target) {
@@ -877,16 +1153,38 @@ export class IdentityService {
           }
         }
 
-        const saved = await this.users.updateUser(target.id, input, manager);
+        const saved = await this.users.updateUser(
+          target.id,
+          {
+            displayName: input.displayName,
+            email: input.email,
+            roleId: input.roleId,
+            departmentId:
+              input.departmentId === undefined
+                ? target.departmentId
+                : (resolvedDepartment?.id ?? null),
+            enabled: input.enabled,
+          },
+          manager,
+        );
         if (!input.enabled) {
           await this.sessions.revokeAllForUser(target.id, new Date(), manager);
         }
-        return { updated: saved, role: nextRole };
+        const finalDept =
+          saved.departmentId && saved.departmentId === resolvedDepartment?.id
+            ? resolvedDepartment
+            : saved.departmentId
+              ? await this.departments.findById(saved.departmentId, manager)
+              : null;
+        return { updated: saved, role: nextRole, department: finalDept };
       },
     );
 
     const roleMap = new Map([[role.id, role]]);
-    const attached = this.attachRole(updated, roleMap);
+    const deptMap = department
+      ? new Map([[department.id, department]])
+      : new Map<string, DepartmentRecord>();
+    const attached = this.attachRoleAndDepartment(updated, roleMap, deptMap);
     await this.recordAudit({
       actorUserId: actor.user.id,
       actorUsername: actor.user.username,
@@ -898,7 +1196,11 @@ export class IdentityService {
       status: 'success',
       ipAddress: actor.session.ipAddress,
       userAgent: actor.session.userAgent,
-      detail: { roleCode: role.code, enabled: attached.enabled },
+      detail: {
+        roleCode: role.code,
+        departmentId: attached.departmentId,
+        enabled: attached.enabled,
+      },
     });
     return attached;
   }
@@ -947,6 +1249,12 @@ export class IdentityService {
         ipAddress: actor.session.ipAddress,
         userAgent: actor.session.userAgent,
       });
+      await this.sendSecurityNotification(
+        target.id,
+        '账号密码已被管理员重置',
+        `管理员 ${actor.user.displayName} 已重置您的登录密码，所有历史会话已下线。请在 24 小时内使用临时密码登录并修改为新密码。`,
+        '/notifications',
+      );
     }
     this.logger.info(
       { event: 'admin.password_reset', targetUserId: targetId },
@@ -1012,6 +1320,291 @@ export class IdentityService {
     });
   }
 
+  // --- Notifications & Announcements ---
+
+  private async sendSecurityNotification(
+    userId: string,
+    title: string,
+    content: string,
+    linkUrl: string | null = null,
+  ): Promise<void> {
+    try {
+      await this.notifications.sendDirectNotification({
+        userId,
+        category: 'security',
+        title,
+        content,
+        linkUrl,
+        senderName: 'System',
+      });
+    } catch (error) {
+      this.logger.warn(
+        { event: 'notification.security_send_failed', userId, error },
+        'Failed to deliver security notification',
+      );
+    }
+  }
+
+  async getUnreadNotificationCount(
+    principal: AuthenticatedPrincipal,
+  ): Promise<number> {
+    return this.notifications.getUnreadCount(principal.user.id);
+  }
+
+  async listUserNotifications(
+    principal: AuthenticatedPrincipal,
+    query: NotificationListQuery,
+  ): Promise<NotificationListResult> {
+    return this.notifications.listUserNotifications(principal.user.id, query);
+  }
+
+  async markNotificationAsRead(
+    principal: AuthenticatedPrincipal,
+    id: string,
+  ): Promise<NotificationItemDto> {
+    return this.notifications.markAsRead(principal.user.id, id);
+  }
+
+  async markAllNotificationsAsRead(
+    principal: AuthenticatedPrincipal,
+  ): Promise<number> {
+    return this.notifications.markAllAsRead(principal.user.id);
+  }
+
+  async deleteUserNotification(
+    principal: AuthenticatedPrincipal,
+    id: string,
+  ): Promise<void> {
+    await this.notifications.deleteUserNotification(principal.user.id, id);
+  }
+
+  async listAnnouncements(
+    query: AnnouncementListQuery,
+  ): Promise<AnnouncementListResult> {
+    return this.notifications.listAnnouncements(query);
+  }
+
+  async publishAnnouncement(
+    input: {
+      readonly title: string;
+      readonly content: string;
+      readonly category: string;
+      readonly targetScope: AnnouncementTargetScope;
+      readonly targetIds: readonly string[];
+      readonly linkUrl?: string | null;
+    },
+    actor: AuthenticatedPrincipal,
+  ): Promise<AnnouncementItemDto> {
+    let recipientUserIds: readonly string[];
+    if (input.targetScope === 'all') {
+      recipientUserIds = await this.users.listEnabledUserIds();
+    } else if (input.targetScope === 'roles') {
+      recipientUserIds = await this.users.listEnabledUserIds({
+        roleIds: input.targetIds,
+      });
+    } else if (input.targetScope === 'departments') {
+      const subtreeIds = await this.departments.getSubtreeIds(input.targetIds);
+      recipientUserIds = await this.users.listEnabledUserIds({
+        departmentIds: subtreeIds,
+      });
+    } else {
+      recipientUserIds = await this.users.listEnabledUserIds({
+        userIds: input.targetIds,
+      });
+    }
+
+    const created = await this.notifications.publishAnnouncement({
+      title: input.title,
+      content: input.content,
+      category: input.category,
+      targetScope: input.targetScope,
+      targetIds: input.targetIds,
+      linkUrl: input.linkUrl ?? null,
+      senderId: actor.user.id,
+      senderName: actor.user.displayName,
+      recipientUserIds,
+    });
+
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.announcement_published',
+      targetType: 'announcement',
+      targetId: created.id,
+      targetLabel: created.title,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: {
+        category: created.category,
+        targetScope: created.targetScope,
+        recipientCount: created.recipientCount,
+      },
+    });
+    return created;
+  }
+
+  async deleteAnnouncement(
+    id: string,
+    actor: AuthenticatedPrincipal,
+  ): Promise<void> {
+    const deleted = await this.notifications.deleteAnnouncement(id);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.announcement_deleted',
+      targetType: 'announcement',
+      targetId: deleted.id,
+      targetLabel: deleted.title,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: {
+        category: deleted.category,
+        recipientCount: deleted.recipientCount,
+      },
+    });
+  }
+
+  // --- Files Storage ---
+
+  async uploadFile(
+    input: {
+      readonly originalName: string;
+      readonly mimeType: string;
+      readonly buffer: Buffer;
+      readonly category?: string;
+    },
+    principal: AuthenticatedPrincipal,
+  ): Promise<StoredFileDto> {
+    return this.files.uploadFile({
+      originalName: input.originalName,
+      mimeType: input.mimeType,
+      buffer: input.buffer,
+      category: input.category,
+      uploaderId: principal.user.id,
+      uploaderName: principal.user.displayName,
+    });
+  }
+
+  async listStoredFiles(
+    query: StoredFileListQuery,
+  ): Promise<StoredFileListResult> {
+    return this.files.listFiles(query);
+  }
+
+  async getStoredFileContent(id: string): Promise<StoredFileContentResult> {
+    return this.files.getFileContent(id);
+  }
+
+  async deleteStoredFile(
+    id: string,
+    actor: AuthenticatedPrincipal,
+  ): Promise<void> {
+    const deleted = await this.files.deleteFile(id);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.file_deleted',
+      targetType: 'file',
+      targetId: deleted.id,
+      targetLabel: deleted.originalName,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: {
+        mimeType: deleted.mimeType,
+        sizeBytes: deleted.sizeBytes,
+        sha256: deleted.sha256,
+      },
+    });
+  }
+
+  // --- Departments ---
+
+  async listDepartmentTree(
+    options: { readonly enabledOnly?: boolean } = {},
+  ): Promise<readonly DepartmentTreeNode[]> {
+    const [all, userCountByDeptId] = await Promise.all([
+      this.departments.listAll(options),
+      this.users.countByDepartmentIds(),
+    ]);
+    return this.departments.buildTree(all, userCountByDeptId);
+  }
+
+  async createDepartment(
+    input: CreateDepartmentInput,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DepartmentRecord> {
+    const created = await this.departments.createDepartment(input);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.department_created',
+      targetType: 'department',
+      targetId: created.id,
+      targetLabel: `${created.name} (${created.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { parentId: created.parentId, enabled: created.enabled },
+    });
+    return created;
+  }
+
+  async updateDepartment(
+    id: string,
+    input: UpdateDepartmentInput,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DepartmentRecord> {
+    const updated = await this.departments.updateDepartment(id, input);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.department_updated',
+      targetType: 'department',
+      targetId: updated.id,
+      targetLabel: `${updated.name} (${updated.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { parentId: updated.parentId, enabled: updated.enabled },
+    });
+    return updated;
+  }
+
+  async deleteDepartment(
+    id: string,
+    actor: AuthenticatedPrincipal,
+  ): Promise<void> {
+    const assignedUsers = await this.users.countByDepartmentId(id);
+    if (assignedUsers > 0) {
+      throw new AppError({
+        status: 409,
+        code: 'DEPARTMENT_IN_USE',
+        message: '该部门仍有关联用户，请先调整用户部门后再删除',
+      });
+    }
+    const deleted = await this.departments.deleteDepartment(id);
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.department_deleted',
+      targetType: 'department',
+      targetId: deleted.id,
+      targetLabel: `${deleted.name} (${deleted.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+    });
+  }
+
   // --- Deployment CLI Commands ---
 
   async initializeSuperAdmin(
@@ -1038,6 +1631,7 @@ export class IdentityService {
           displayName,
           email: null,
           roleId: superAdminRole.id,
+          departmentId: null,
           enabled: true,
           passwordHash,
           mustChangePassword: true,

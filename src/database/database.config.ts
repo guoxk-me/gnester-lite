@@ -3,6 +3,12 @@ import type { DataSourceOptions } from 'typeorm';
 import type { DatabaseConfiguration } from '../config/configuration.js';
 import { RoleEntity } from '../modules/access/role.entity.js';
 import { AuditLogEntity } from '../modules/audit/audit-log.entity.js';
+import { DepartmentEntity } from '../modules/departments/department.entity.js';
+import { DictItemEntity } from '../modules/dicts/dict-item.entity.js';
+import { DictTypeEntity } from '../modules/dicts/dict-type.entity.js';
+import { StoredFileEntity } from '../modules/files/stored-file.entity.js';
+import { AnnouncementEntity } from '../modules/notifications/announcement.entity.js';
+import { UserNotificationEntity } from '../modules/notifications/user-notification.entity.js';
 import { SessionEntity } from '../modules/sessions/session.entity.js';
 import { UserEntity } from '../modules/users/user.entity.js';
 
@@ -18,7 +24,18 @@ export function configureDatabase(
     password: database.password,
     database: database.name,
     ssl: database.ssl,
-    entities: [RoleEntity, UserEntity, SessionEntity, AuditLogEntity],
+    entities: [
+      RoleEntity,
+      UserEntity,
+      SessionEntity,
+      AuditLogEntity,
+      DepartmentEntity,
+      DictTypeEntity,
+      DictItemEntity,
+      StoredFileEntity,
+      AnnouncementEntity,
+      UserNotificationEntity,
+    ],
     migrations: [fileURLToPath(new URL('./migrations/*.js', import.meta.url))],
     synchronize: false,
     migrationsRun: false,

@@ -1,11 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { createAppAbility, isSuperAdminGrant } from './ability.factory.js';
 import { RoleEntity } from './role.entity.js';
 import {
   ALLOWED_CUSTOM_PERMISSION_KEYS,
   PERMISSION_CATALOG,
   SUPER_ADMIN_ROLE_CODE,
+  type AppAbility,
+  type AppAction,
+  type AppSubject,
   type CreateRoleInput,
   type PermissionCatalogItem,
   type PermissionGrant,
@@ -59,15 +63,20 @@ export class AccessService {
     return [...deduped.values()];
   }
 
+  createAbilityForRole(role: RoleRecord): AppAbility {
+    return createAppAbility({
+      isSuperAdmin: isSuperAdminGrant(role),
+      permissions: role.permissions,
+    });
+  }
+
   hasPermission(role: RoleRecord, action: string, subject: string): boolean {
-    if (role.isSystem && role.code === SUPER_ADMIN_ROLE_CODE) return true;
-    return role.permissions.some(
-      (perm) => perm.action === action && perm.subject === subject,
-    );
+    const ability = this.createAbilityForRole(role);
+    return ability.can(action as AppAction, subject as AppSubject);
   }
 
   isSuperAdminRole(role: RoleRecord): boolean {
-    return role.isSystem && role.code === SUPER_ADMIN_ROLE_CODE;
+    return isSuperAdminGrant(role);
   }
 
   async ensureSuperAdminRole(manager?: EntityManager): Promise<RoleRecord> {

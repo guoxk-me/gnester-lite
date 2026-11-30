@@ -242,6 +242,16 @@ export class SessionsService {
     return entities.map(toSessionRecord);
   }
 
+  async findById(
+    sessionId: string,
+    manager?: EntityManager,
+  ): Promise<SessionRecord | null> {
+    const entity = await this.repo(manager).findOne({
+      where: { id: sessionId },
+    });
+    return entity ? toSessionRecord(entity) : null;
+  }
+
   async revokeAnyById(
     sessionId: string,
     now = new Date(),

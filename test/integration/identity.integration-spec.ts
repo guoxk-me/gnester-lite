@@ -9,6 +9,10 @@ import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
 import { InitIdentitySchema1764250000000 } from '../../src/database/migrations/1764250000000-InitIdentitySchema.js';
 import { CreateAuditLogsTable1764300000000 } from '../../src/database/migrations/1764300000000-CreateAuditLogsTable.js';
+import { CreateDictsTables1764350000000 } from '../../src/database/migrations/1764350000000-CreateDictsTables.js';
+import { CreateNotificationsTables1764400000000 } from '../../src/database/migrations/1764400000000-CreateNotificationsTables.js';
+import { CreateStoredFilesTable1764450000000 } from '../../src/database/migrations/1764450000000-CreateStoredFilesTable.js';
+import { CreateDepartmentsAndUserDept1764500000000 } from '../../src/database/migrations/1764500000000-CreateDepartmentsAndUserDept.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
@@ -45,6 +49,10 @@ beforeAll(async () => {
     migrations: [
       InitIdentitySchema1764250000000,
       CreateAuditLogsTable1764300000000,
+      CreateDictsTables1764350000000,
+      CreateNotificationsTables1764400000000,
+      CreateStoredFilesTable1764450000000,
+      CreateDepartmentsAndUserDept1764500000000,
     ],
   });
   await migrationConnection.initialize();
@@ -252,6 +260,351 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', memberCtx2)
       .expect(403);
 
+    await request(http)
+      .get('/api/dicts/types')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
+
+    await request(http)
+      .get('/api/admin/announcements')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
+
+    // Non-super-admin cannot list all files, but CAN upload and download a file
+    await request(http)
+      .get('/api/files')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
+
+    // Non-admin without manage:Department cannot create a department (403), but CAN read enabled tree (200)
+    await request(http)
+      .post('/api/departments')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .send({ code: 'blocked_dept', name: '无权创建' })
+      .expect(403);
+
+    const deptTreeRes = await request(http)
+      .get('/api/departments/tree')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    expect(deptTreeRes.body.data.length).toBeGreaterThanOrEqual(1);
+    const hqDeptId: string = deptTreeRes.body.data[0].id;
+
+    // Super admin creates a parent + child department, checks cycle prevention (400) and child delete protection (409)
+    const createdParentDept = await request(http)
+      .post('/api/departments')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        parentId: hqDeptId,
+        code: 'qa_center',
+        name: '质量保障部',
+        leaderName: '测试负责人',
+        sortOrder: 40,
+        enabled: true,
+        description: '集成测试部门',
+      })
+      .expect(201);
+    const qaDeptId: string = createdParentDept.body.data.id;
+
+    const createdChildDept = await request(http)
+      .post('/api/departments')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        parentId: qaDeptId,
+        code: 'qa_auto',
+        name: '自动化测试组',
+        leaderName: '组长',
+        sortOrder: 10,
+        enabled: true,
+        description: '',
+      })
+      .expect(201);
+    const qaAutoDeptId: string = createdChildDept.body.data.id;
+
+    // Cycle prevention: moving parent under its own child -> 400
+    await request(http)
+      .patch(`/api/departments/${qaDeptId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        parentId: qaAutoDeptId,
+        name: '质量保障部',
+        leaderName: '测试负责人',
+        sortOrder: 40,
+        enabled: true,
+        description: '',
+      })
+      .expect(400);
+
+    // Deleting parent while child exists -> 409 DEPARTMENT_HAS_CHILDREN
+    await request(http)
+      .delete(`/api/departments/${qaDeptId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(409);
+
+    // Clean up child then parent
+    await request(http)
+      .delete(`/api/departments/${qaAutoDeptId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    await request(http)
+      .delete(`/api/departments/${qaDeptId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
+    const uploadedFileRes = await request(http)
+      .post('/api/files/upload')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .attach('file', Buffer.from('hello storage world', 'utf8'), {
+        filename: 'hello.txt',
+        contentType: 'text/plain',
+      })
+      .expect(201);
+    const uploadedFileId: string = uploadedFileRes.body.data.id;
+    expect(uploadedFileRes.body.data.originalName).toBe('hello.txt');
+    expect(uploadedFileRes.body.data.category).toBe('document');
+
+    // Disallowed MIME type rejected with 400
+    await request(http)
+      .post('/api/files/upload')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .attach('file', Buffer.from('<svg></svg>', 'utf8'), {
+        filename: 'xss.svg',
+        contentType: 'image/svg+xml',
+      })
+      .expect(400);
+
+    // Authenticated user can download content with nosniff header
+    const downloadedRes = await request(http)
+      .get(`/api/files/${uploadedFileId}/content?download=1`)
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    expect(downloadedRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(downloadedRes.text).toBe('hello storage world');
+
+    // Super admin lists files and deletes the uploaded file (also recorded in audit logs)
+    const adminFilesList = await request(http)
+      .get('/api/files?page=1&pageSize=10')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    expect(
+      (adminFilesList.body.data.records as Array<{ id: string }>).some(
+        (item) => item.id === uploadedFileId,
+      ),
+    ).toBe(true);
+
+    await request(http)
+      .delete(`/api/files/${uploadedFileId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
+    // Super admin publishes an announcement to all active users
+    const publishedAnnouncement = await request(http)
+      .post('/api/admin/announcements')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        title: 'v1.2 版本发布通知',
+        content: '站内通知中心已正式上线。',
+        category: 'release',
+        targetScope: 'all',
+        targetIds: [],
+        linkUrl: '/notifications',
+      })
+      .expect(201);
+    const announcementId: string = publishedAnnouncement.body.data.id;
+    expect(
+      publishedAnnouncement.body.data.recipientCount,
+    ).toBeGreaterThanOrEqual(2);
+
+    // Member receives unread notification, reads it, and readCount updates on admin side
+    const memberUnreadBefore = await request(http)
+      .get('/api/notifications/unread-count')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    expect(memberUnreadBefore.body.data.unreadCount).toBeGreaterThanOrEqual(1);
+
+    const memberInbox = await request(http)
+      .get(
+        '/api/notifications?status=unread&category=release&page=1&pageSize=10',
+      )
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    const receivedNotification = (
+      memberInbox.body.data.records as Array<{
+        id: string;
+        announcementId: string | null;
+      }>
+    ).find((item) => item.announcementId === announcementId);
+    expect(receivedNotification).toBeDefined();
+
+    await request(http)
+      .post(`/api/notifications/${receivedNotification!.id}/read`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(201);
+
+    const adminAnnouncements = await request(http)
+      .get('/api/admin/announcements?page=1&pageSize=10')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    const listedAnnouncement = (
+      adminAnnouncements.body.data.records as Array<{
+        id: string;
+        readCount: number;
+      }>
+    ).find((item) => item.id === announcementId);
+    expect(listedAnnouncement?.readCount).toBe(1);
+
+    // Super admin deletes announcement -> cascades out of member inbox
+    await request(http)
+      .delete(`/api/admin/announcements/${announcementId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
+    const memberInboxAfterDelete = await request(http)
+      .get('/api/notifications?page=1&pageSize=10')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    expect(
+      (
+        memberInboxAfterDelete.body.data.records as Array<{
+          announcementId: string | null;
+        }>
+      ).some((item) => item.announcementId === announcementId),
+    ).toBe(false);
+
+    // Non-super-admin CAN read enabled dictionary options for business forms
+    const memberDictOpts = await request(http)
+      .get('/api/dicts/options/priority_level')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200);
+    expect(memberDictOpts.body.data.length).toBeGreaterThanOrEqual(3);
+
+    // Super admin creates a dict type + item, verifies 409 on non-empty delete, then cleans up
+    const createdDictType = await request(http)
+      .post('/api/dicts/types')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        code: 'order_channel',
+        name: '订单来源',
+        description: '测试字典',
+        enabled: true,
+      })
+      .expect(201);
+    const dictTypeId: string = createdDictType.body.data.id;
+
+    const createdDictItem = await request(http)
+      .post(`/api/dicts/types/${dictTypeId}/items`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        label: '官网直连',
+        value: 'web',
+        sortOrder: 10,
+        color: 'success',
+        enabled: true,
+        description: '',
+      })
+      .expect(201);
+    const dictItemId: string = createdDictItem.body.data.id;
+
+    // Duplicate value rejected with 409
+    await request(http)
+      .post(`/api/dicts/types/${dictTypeId}/items`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        label: '重复键值',
+        value: 'web',
+        sortOrder: 20,
+        color: 'default',
+        enabled: true,
+        description: '',
+      })
+      .expect(409);
+
+    // Deleting dict type while items exist returns 409 DICT_TYPE_IN_USE
+    const dictDeleteBlocked = await request(http)
+      .delete(`/api/dicts/types/${dictTypeId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(409);
+    expect(dictDeleteBlocked.body.code).toBe('DICT_TYPE_IN_USE');
+
+    // Delete item then delete type succeeds
+    await request(http)
+      .delete(`/api/dicts/types/${dictTypeId}/items/${dictItemId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
+    await request(http)
+      .delete(`/api/dicts/types/${dictTypeId}`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
     // 10b. Super admin can list all active sessions and force-kick member's session
     const sessionsRes = await request(http)
       .get('/api/sessions')
@@ -346,6 +699,11 @@ describe('Identity real-PostgreSQL integration', () => {
     expect(auditActions).toContain('admin.session_revoked');
     expect(auditActions).toContain('admin.user_deleted');
     expect(auditActions).toContain('admin.role_deleted');
+    expect(auditActions).toContain('admin.announcement_published');
+    expect(auditActions).toContain('admin.announcement_deleted');
+    expect(auditActions).toContain('admin.file_deleted');
+    expect(auditActions).toContain('admin.department_created');
+    expect(auditActions).toContain('admin.department_deleted');
 
     // 13. Logout invalidates session
     await request(http)

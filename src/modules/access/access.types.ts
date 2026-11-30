@@ -1,4 +1,33 @@
+import type { MongoAbility } from '@casl/ability';
+
 export const SUPER_ADMIN_ROLE_CODE = 'super_admin';
+
+export const APP_ACTIONS = [
+  'manage',
+  'read',
+  'create',
+  'update',
+  'delete',
+] as const;
+
+export type AppAction = (typeof APP_ACTIONS)[number];
+
+export const APP_SUBJECTS = [
+  'all',
+  'Components',
+  'User',
+  'Role',
+  'Session',
+  'AuditLog',
+  'Dict',
+  'Announcement',
+  'File',
+  'Department',
+] as const;
+
+export type AppSubject = (typeof APP_SUBJECTS)[number];
+
+export type AppAbility = MongoAbility<[AppAction, AppSubject]>;
 
 export interface PermissionGrant {
   readonly action: string;
@@ -11,7 +40,7 @@ export interface PermissionCatalogItem extends PermissionGrant {
   readonly group: string;
 }
 
-// AI modified: Q54 forbids exposing User/Role admin permissions in the selectable custom-role catalog.
+// User / Role / global Session remain @SuperAdminOnly(); operational modules are grantable via CASL.
 export const PERMISSION_CATALOG: readonly PermissionCatalogItem[] = [
   {
     key: 'read:Components',
@@ -19,6 +48,48 @@ export const PERMISSION_CATALOG: readonly PermissionCatalogItem[] = [
     subject: 'Components',
     label: '访问组件中心',
     group: '组件中心',
+  },
+  {
+    key: 'read:Department',
+    action: 'read',
+    subject: 'Department',
+    label: '查看组织架构',
+    group: '组织架构',
+  },
+  {
+    key: 'manage:Department',
+    action: 'manage',
+    subject: 'Department',
+    label: '管理组织架构',
+    group: '组织架构',
+  },
+  {
+    key: 'manage:Dict',
+    action: 'manage',
+    subject: 'Dict',
+    label: '管理数据字典',
+    group: '系统运维',
+  },
+  {
+    key: 'manage:Announcement',
+    action: 'manage',
+    subject: 'Announcement',
+    label: '管理站内公告',
+    group: '系统运维',
+  },
+  {
+    key: 'manage:File',
+    action: 'manage',
+    subject: 'File',
+    label: '管理文件存储',
+    group: '系统运维',
+  },
+  {
+    key: 'read:AuditLog',
+    action: 'read',
+    subject: 'AuditLog',
+    label: '查看审计日志',
+    group: '系统运维',
   },
 ];
 

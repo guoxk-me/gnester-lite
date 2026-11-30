@@ -3,7 +3,17 @@ import { resolve, relative, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const moduleNames = ['identity', 'users', 'sessions', 'access', 'audit'];
+const moduleNames = [
+  'identity',
+  'users',
+  'sessions',
+  'access',
+  'audit',
+  'dicts',
+  'notifications',
+  'files',
+  'departments',
+];
 const publicFiles = new Set(
   moduleNames.flatMap((name) => [
     `src/modules/${name}/${name}.module.ts`,
@@ -17,6 +27,12 @@ const registeredEntities = new Set([
   'src/modules/users/user.entity.ts',
   'src/modules/sessions/session.entity.ts',
   'src/modules/audit/audit-log.entity.ts',
+  'src/modules/dicts/dict-type.entity.ts',
+  'src/modules/dicts/dict-item.entity.ts',
+  'src/modules/notifications/announcement.entity.ts',
+  'src/modules/notifications/user-notification.entity.ts',
+  'src/modules/files/stored-file.entity.ts',
+  'src/modules/departments/department.entity.ts',
 ]);
 function sourceFiles(directory) {
   if (!existsSync(directory)) return [];
@@ -194,7 +210,16 @@ export function checkBoundaries(root, entityFiles = registeredEntities) {
               sourceModule &&
               !(
                 sourceModule === 'identity' &&
-                ['users', 'sessions', 'access', 'audit'].includes(targetModule)
+                [
+                  'users',
+                  'sessions',
+                  'access',
+                  'audit',
+                  'dicts',
+                  'notifications',
+                  'files',
+                  'departments',
+                ].includes(targetModule)
               )
             )
               report(`forbidden module direction: ${target}`);

@@ -4,6 +4,7 @@ export interface UserRecord {
   readonly displayName: string;
   readonly email: string | null;
   readonly roleId: string;
+  readonly departmentId: string | null;
   readonly enabled: boolean;
   readonly mustChangePassword: boolean;
   readonly tempPasswordExpiresAt: string | null;
@@ -19,6 +20,7 @@ export interface UserListQuery {
   readonly keyword?: string;
   readonly enabledOnly?: boolean;
   readonly roleId?: string;
+  readonly departmentIds?: readonly string[];
   readonly page: number;
   readonly pageSize: number;
 }
@@ -33,6 +35,7 @@ export interface CreateUserInput {
   readonly displayName: string;
   readonly email: string | null;
   readonly roleId: string;
+  readonly departmentId: string | null;
   readonly enabled: boolean;
   readonly passwordHash: string;
   readonly mustChangePassword: boolean;
@@ -43,6 +46,7 @@ export interface UpdateUserInput {
   readonly displayName: string;
   readonly email: string | null;
   readonly roleId: string;
+  readonly departmentId: string | null;
   readonly enabled: boolean;
 }
 

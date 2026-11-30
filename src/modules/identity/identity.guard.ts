@@ -130,6 +130,8 @@ export class IdentityGuard implements CanActivate {
       });
     }
 
+    const ability = this.identity.createAbilityForPrincipal(principal);
+
     const requiredPermission =
       this.reflector.getAllAndOverride<PermissionRequirement>(
         REQUIRED_PERMISSION_KEY,
@@ -137,10 +139,9 @@ export class IdentityGuard implements CanActivate {
       );
     if (
       requiredPermission &&
-      !this.identity.hasPermission(
-        principal,
-        requiredPermission.action,
-        requiredPermission.subject,
+      !ability.can(
+        requiredPermission.action as never,
+        requiredPermission.subject as never,
       )
     ) {
       throw new AppError({
@@ -151,6 +152,7 @@ export class IdentityGuard implements CanActivate {
     }
 
     request.principal = principal;
+    request.ability = ability;
     return true;
   }
 }
