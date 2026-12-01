@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { DataSourceOptions } from 'typeorm';
 import type { DatabaseConfiguration } from '../config/configuration.js';
+import { CompletedWrite } from '../common/completed-write.entity.js';
 import { RoleEntity } from '../modules/access/role.entity.js';
 import { AuditLogEntity } from '../modules/audit/audit-log.entity.js';
 import { DepartmentEntity } from '../modules/departments/department.entity.js';
@@ -25,6 +26,7 @@ export function configureDatabase(
     database: database.name,
     ssl: database.ssl,
     entities: [
+      CompletedWrite,
       RoleEntity,
       UserEntity,
       SessionEntity,

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:net';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
@@ -15,6 +15,7 @@ import { CreateStoredFilesTable1764450000000 } from '../../src/database/migratio
 import { CreateDepartmentsAndUserDept1764500000000 } from '../../src/database/migrations/1764500000000-CreateDepartmentsAndUserDept.js';
 import { AddUserAvatarUrl1764550000000 } from '../../src/database/migrations/1764550000000-AddUserAvatarUrl.js';
 import { AddDepartmentLeaderUserId1764600000000 } from '../../src/database/migrations/1764600000000-AddDepartmentLeaderUserId.js';
+import { CreateCompletedWrites1764650000000 } from '../../src/database/migrations/1764650000000-CreateCompletedWrites.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
@@ -57,6 +58,7 @@ beforeAll(async () => {
       CreateDepartmentsAndUserDept1764500000000,
       AddUserAvatarUrl1764550000000,
       AddDepartmentLeaderUserId1764600000000,
+      CreateCompletedWrites1764650000000,
     ],
   });
   await migrationConnection.initialize();
@@ -505,17 +507,25 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
 
-    const uploadedFileRes = await request(http)
-      .post('/api/files/upload')
-      .set('Host', '127.0.0.1:3000')
-      .set('Origin', 'http://127.0.0.1:3000')
-      .set('Cookie', memberCookie2)
-      .set('X-Auth-Context', memberCtx2)
-      .attach('file', Buffer.from('hello storage world', 'utf8'), {
-        filename: 'hello.txt',
-        contentType: 'text/plain',
-      })
-      .expect(201);
+    const uploadOperation = randomUUID();
+    const upload = (content = 'hello storage world') =>
+      request(http)
+        .post('/api/files/upload')
+        .set('Host', '127.0.0.1:3000')
+        .set('Origin', 'http://127.0.0.1:3000')
+        .set('Cookie', memberCookie2)
+        .set('X-Auth-Context', memberCtx2)
+        .set('X-Operation-Id', uploadOperation)
+        .attach('file', Buffer.from(content, 'utf8'), {
+          filename: 'hello.txt',
+          contentType: 'text/plain',
+        });
+    const [uploadedFileRes, repeatedFile] = await Promise.all([
+      upload().expect(201),
+      upload().expect(201),
+    ]);
+    expect(repeatedFile.body.data.id).toBe(uploadedFileRes.body.data.id);
+    await upload('different bytes').expect(409);
     const uploadedFileId: string = uploadedFileRes.body.data.id;
     expect(uploadedFileRes.body.data.originalName).toBe('hello.txt');
     expect(uploadedFileRes.body.data.category).toBe('document');
@@ -638,21 +648,39 @@ describe('Identity real-PostgreSQL integration', () => {
       .expect(200);
 
     // Super admin publishes an announcement to all active users
-    const publishedAnnouncement = await request(http)
-      .post('/api/admin/announcements')
-      .set('Host', '127.0.0.1:3000')
-      .set('Origin', 'http://127.0.0.1:3000')
-      .set('Cookie', rotatedCookie)
-      .set('X-Auth-Context', rotatedAuthContext)
-      .send({
-        title: 'v1.2 版本发布通知',
-        content: '站内通知中心已正式上线。',
-        category: 'release',
-        targetScope: 'all',
-        targetIds: [],
-        linkUrl: '/notifications',
-      })
-      .expect(201);
+    const publicationId = randomUUID();
+    const publish = () =>
+      request(http)
+        .post('/api/admin/announcements')
+        .set('X-Operation-Id', publicationId)
+        .set('Host', '127.0.0.1:3000')
+        .set('Origin', 'http://127.0.0.1:3000')
+        .set('Cookie', rotatedCookie)
+        .set('X-Auth-Context', rotatedAuthContext)
+        .send({
+          title: 'v1.2 版本发布通知',
+          content: '站内通知中心已正式上线。',
+          category: 'release',
+          targetScope: 'all',
+          targetIds: [],
+          linkUrl: '/notifications',
+        });
+    const [publishedAnnouncement, duplicate] = await Promise.all([
+      publish().expect(201),
+      publish().expect(201),
+    ]);
+    expect(duplicate.body.data.id).toBe(publishedAnnouncement.body.data.id);
+    for (const [cookie, context, expected] of [
+      [rotatedCookie, rotatedAuthContext, true],
+      [memberCookie2, memberCtx2, false],
+    ] as const) {
+      const receipt = await request(http)
+        .get(`/api/auth/write-receipts/publish-announcement/${publicationId}`)
+        .set('Cookie', cookie)
+        .set('X-Auth-Context', context)
+        .expect(200);
+      expect(receipt.body.data).toBe(expected);
+    }
     const announcementId: string = publishedAnnouncement.body.data.id;
     expect(
       publishedAnnouncement.body.data.recipientCount,
@@ -661,6 +689,13 @@ describe('Identity real-PostgreSQL integration', () => {
     // Member receives unread notification, reads it, and readCount updates on admin side
     // Make the session eligible for activity renewal and verify that polling leaves it alone.
     const db = application!.get(DataSource);
+    const inboxCount = await db.query(
+      'SELECT COUNT(*)::int AS count FROM user_notifications WHERE announcement_id = $1',
+      [announcementId],
+    );
+    expect(inboxCount[0].count).toBe(
+      publishedAnnouncement.body.data.recipientCount,
+    );
     const idleDeadline = new Date(Date.now() + 60 * 60_000);
     await db.query(
       `UPDATE sessions SET last_active_at = now() - interval '10 minutes',

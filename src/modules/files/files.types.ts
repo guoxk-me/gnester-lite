@@ -54,6 +54,7 @@ export interface StoredFileListResult {
 }
 
 export interface UploadStoredFileInput {
+  readonly operationId?: string;
   readonly originalName: string;
   readonly mimeType: string;
   readonly buffer: Buffer;

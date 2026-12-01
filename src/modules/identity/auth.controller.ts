@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
+import { readOperationId } from '../../common/complete-write.js';
 import { AppError } from '../../common/app-error.js';
 import {
   AllowMustChangePassword,
@@ -39,6 +40,22 @@ export class AuthController {
 
   private isSecureCookie(): boolean {
     return this.config.get('mode', { infer: true }) === 'production';
+  }
+
+  // AI modified: verification is read-only and scoped to the authenticated owner.
+  @Get('write-receipts/:operation/:id')
+  async writeReceipt(
+    @Param('operation') operation: string,
+    @Param('id') id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return {
+      data: await this.identity.hasWriteReceipt(
+        request.principal!.user.id,
+        operation,
+        readOperationId(id)!,
+      ),
+    };
   }
 
   @Public()

@@ -1,3 +1,4 @@
+import { CompletedWrite } from '../../common/completed-write.entity.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { DataSource } from 'typeorm';
@@ -117,6 +118,16 @@ export class IdentityService {
         'Failed to write audit log entry',
       );
     }
+  }
+
+  hasWriteReceipt(
+    accountId: string,
+    operation: string,
+    operationId: string,
+  ): Promise<boolean> {
+    return this.dataSource
+      .getRepository(CompletedWrite)
+      .existsBy({ accountId, operation, operationId });
   }
 
   async listAuditLogs(query: AuditLogListQuery): Promise<AuditLogListResult> {
@@ -1458,6 +1469,7 @@ export class IdentityService {
 
   async publishAnnouncement(
     input: {
+      readonly operationId?: string;
       readonly title: string;
       readonly content: string;
       readonly category: string;
@@ -1485,7 +1497,8 @@ export class IdentityService {
       });
     }
 
-    const created = await this.notifications.publishAnnouncement({
+    const publication = await this.notifications.publishAnnouncement({
+      operationId: input.operationId,
       title: input.title,
       content: input.content,
       category: input.category,
@@ -1497,6 +1510,8 @@ export class IdentityService {
       recipientUserIds,
     });
 
+    const created = publication.saved;
+    if (!publication.created) return created;
     await this.recordAudit({
       actorUserId: actor.user.id,
       actorUsername: actor.user.username,
@@ -1544,6 +1559,7 @@ export class IdentityService {
 
   async uploadFile(
     input: {
+      readonly operationId?: string;
       readonly originalName: string;
       readonly mimeType: string;
       readonly buffer: Buffer;
@@ -1552,6 +1568,7 @@ export class IdentityService {
     principal: AuthenticatedPrincipal,
   ): Promise<StoredFileDto> {
     return this.files.uploadFile({
+      operationId: input.operationId,
       originalName: input.originalName,
       mimeType: input.mimeType,
       buffer: input.buffer,

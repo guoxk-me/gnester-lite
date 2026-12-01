@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
+import { readOperationId } from '../../common/complete-write.js';
 import { AppError } from '../../common/app-error.js';
 import {
   AllowMustChangePassword,
@@ -93,6 +94,7 @@ export class FilesController {
 
     const uploaded = await this.identity.uploadFile(
       {
+        operationId: readOperationId(request.get('X-Operation-Id')),
         originalName: decodeOriginalName(file.originalname || 'untitled'),
         mimeType: file.mimetype || 'application/octet-stream',
         buffer: file.buffer,

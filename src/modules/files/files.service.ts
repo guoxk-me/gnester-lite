@@ -1,3 +1,4 @@
+import { completeWrite } from '../../common/complete-write.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
@@ -121,26 +122,50 @@ export class FilesService {
     const storageKey = `${year}/${month}/${randomUUID()}${ext}`;
     const sha256 = createHash('sha256').update(input.buffer).digest('hex');
 
-    await this.driver.put(storageKey, input.buffer);
-
-    try {
-      const entity = this.repo().create({
-        storageDriver: this.driver.name,
-        storageKey,
-        originalName: input.originalName.slice(0, 255) || 'untitled',
-        mimeType,
-        sizeBytes: String(input.buffer.length),
-        sha256,
-        category: inferCategory(mimeType, input.category),
-        uploaderId: input.uploaderId,
-        uploaderName: input.uploaderName,
-      });
-      const saved = await this.repo().save(entity);
-      return toDto(saved);
-    } catch (error) {
-      await this.driver.delete(storageKey).catch(() => undefined);
-      throw error;
-    }
+    const category = inferCategory(mimeType, input.category);
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([input.originalName, mimeType, category, sha256]))
+      .digest('hex');
+    const completed = await this.dataSource.transaction(async (manager) => {
+      const repository = this.repo(manager);
+      let hasWrittenFile = false;
+      // AI modified: a receipt insert can roll back metadata after the content was written.
+      try {
+        return await completeWrite(
+          manager,
+          input.uploaderId,
+          'upload-file',
+          input.operationId,
+          fingerprint,
+          async (id) => {
+            const existing = await repository.findOneBy({ id });
+            return existing ? toDto(existing) : null;
+          },
+          async () => {
+            await this.driver.put(storageKey, input.buffer);
+            hasWrittenFile = true;
+            const entity = repository.create({
+              storageDriver: this.driver.name,
+              storageKey,
+              originalName: input.originalName.slice(0, 255) || 'untitled',
+              mimeType,
+              sizeBytes: String(input.buffer.length),
+              sha256,
+              category,
+              uploaderId: input.uploaderId,
+              uploaderName: input.uploaderName,
+            });
+            const saved = await repository.save(entity);
+            return toDto(saved);
+          },
+        );
+      } catch (error) {
+        if (hasWrittenFile)
+          await this.driver.delete(storageKey).catch(() => undefined);
+        throw error;
+      }
+    });
+    return completed.saved;
   }
 
   async listFiles(query: StoredFileListQuery): Promise<StoredFileListResult> {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { completeWrite } from '../../common/complete-write.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -268,53 +270,84 @@ export class NotificationsService {
 
   async publishAnnouncement(
     input: PublishAnnouncementInput,
-  ): Promise<AnnouncementItemDto> {
+  ): Promise<{ saved: AnnouncementItemDto; created: boolean }> {
     const uniqueRecipients = Array.from(
       new Set(input.recipientUserIds.filter((id) => isUuid(id))),
     );
-    if (!uniqueRecipients.length) {
-      throw new AppError({
-        status: 400,
-        code: 'ANNOUNCEMENT_NO_RECIPIENTS',
-        message: '未匹配到可接收该公告的活跃用户',
-      });
-    }
-
-    const saved = await this.dataSource.transaction(async (manager) => {
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify([
+          input.title,
+          input.content,
+          input.category,
+          input.targetScope,
+          [...new Set(input.targetIds)].sort(),
+          input.linkUrl ?? null,
+        ]),
+      )
+      .digest('hex');
+    return this.dataSource.transaction(async (manager) => {
       const announcementRepo = manager.getRepository(AnnouncementEntity);
       const notificationRepo = manager.getRepository(UserNotificationEntity);
 
-      const announcement = announcementRepo.create({
-        title: input.title,
-        content: input.content,
-        category: input.category,
-        targetScope: input.targetScope,
-        targetIds: [...input.targetIds],
-        linkUrl: input.linkUrl ?? null,
-        senderId: input.senderId,
-        senderName: input.senderName,
-        recipientCount: uniqueRecipients.length,
-      });
-      const persisted = await announcementRepo.save(announcement);
+      return completeWrite(
+        manager,
+        input.senderId,
+        'publish-announcement',
+        input.operationId,
+        fingerprint,
+        async (id) => {
+          const existing = await announcementRepo.findOneBy({ id });
+          return existing
+            ? toAnnouncementDto(
+                existing,
+                await notificationRepo.countBy({
+                  announcementId: id,
+                  isRead: true,
+                }),
+              )
+            : null;
+        },
+        async () => {
+          if (!uniqueRecipients.length) {
+            throw new AppError({
+              status: 400,
+              code: 'ANNOUNCEMENT_NO_RECIPIENTS',
+              message: '未匹配到可接收该公告的活跃用户',
+            });
+          }
 
-      const inboxRows = uniqueRecipients.map((userId) =>
-        notificationRepo.create({
-          userId,
-          announcementId: persisted.id,
-          category: persisted.category,
-          title: persisted.title,
-          content: persisted.content,
-          linkUrl: persisted.linkUrl,
-          senderName: persisted.senderName,
-          isRead: false,
-          readAt: null,
-        }),
+          const announcement = announcementRepo.create({
+            title: input.title,
+            content: input.content,
+            category: input.category,
+            targetScope: input.targetScope,
+            targetIds: [...input.targetIds],
+            linkUrl: input.linkUrl ?? null,
+            senderId: input.senderId,
+            senderName: input.senderName,
+            recipientCount: uniqueRecipients.length,
+          });
+          const persisted = await announcementRepo.save(announcement);
+
+          const inboxRows = uniqueRecipients.map((userId) =>
+            notificationRepo.create({
+              userId,
+              announcementId: persisted.id,
+              category: persisted.category,
+              title: persisted.title,
+              content: persisted.content,
+              linkUrl: persisted.linkUrl,
+              senderName: persisted.senderName,
+              isRead: false,
+              readAt: null,
+            }),
+          );
+          await notificationRepo.save(inboxRows, { chunk: 200 });
+          return toAnnouncementDto(persisted, 0);
+        },
       );
-      await notificationRepo.save(inboxRows, { chunk: 200 });
-      return persisted;
     });
-
-    return toAnnouncementDto(saved, 0);
   }
 
   async deleteAnnouncement(id: string): Promise<AnnouncementItemDto> {

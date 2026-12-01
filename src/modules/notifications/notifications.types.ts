@@ -65,6 +65,7 @@ export interface AnnouncementListResult {
 }
 
 export interface PublishAnnouncementInput {
+  readonly operationId?: string;
   readonly title: string;
   readonly content: string;
   readonly category: string;

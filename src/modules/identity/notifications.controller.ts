@@ -9,6 +9,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
+import { readOperationId } from '../../common/complete-write.js';
 import { AppError } from '../../common/app-error.js';
 import {
   RequirePermission,
@@ -218,7 +219,15 @@ export class NotificationsController {
     }
 
     const created = await this.identity.publishAnnouncement(
-      { title, content, category, targetScope, targetIds, linkUrl },
+      {
+        title,
+        content,
+        category,
+        targetScope,
+        targetIds,
+        linkUrl,
+        operationId: readOperationId(request.get('X-Operation-Id')),
+      },
       request.principal!,
     );
     return { data: created };
