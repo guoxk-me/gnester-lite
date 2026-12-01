@@ -399,6 +399,25 @@ describe('Identity real-PostgreSQL integration', () => {
       .expect(201);
     const qaAutoDeptId: string = createdChildDept.body.data.id;
 
+    // AI modified: a stale move dialog sends no editable details, including the legacy leader name.
+    for (const parentId of [null, qaDeptId]) {
+      const moved = await request(http)
+        .patch(`/api/departments/${qaAutoDeptId}`)
+        .set('Host', '127.0.0.1:3000')
+        .set('Origin', 'http://127.0.0.1:3000')
+        .set('Cookie', rotatedCookie)
+        .set('X-Auth-Context', rotatedAuthContext)
+        .send({ parentId })
+        .expect(200);
+      expect(moved.body.data).toMatchObject({
+        parentId,
+        name: '自动化测试组',
+        leaderName: '组长',
+        sortOrder: 10,
+        enabled: true,
+      });
+    }
+
     // Transfer member into child department, verify includeChildren=0 vs 1 and totalUserCount
     const assignMemberRes = await request(http)
       .post('/api/departments/members/transfer')

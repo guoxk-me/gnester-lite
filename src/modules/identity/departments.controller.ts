@@ -189,6 +189,18 @@ export class DepartmentsController {
         ? (body as Record<string, unknown>)
         : {};
     const parentId = parseNullableId(input.parentId);
+    // AI modified: a parent-only PATCH uses the same permission, cycle checks and audit trail as an edit.
+    if (
+      Object.keys(input).length === 1 &&
+      (input.parentId === null || parentId !== null)
+    ) {
+      const updated = await this.identity.updateDepartment(
+        id,
+        { parentId },
+        request.principal!,
+      );
+      return { data: updated };
+    }
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const leaderUserId =
       'leaderUserId' in input ? parseNullableId(input.leaderUserId) : undefined;

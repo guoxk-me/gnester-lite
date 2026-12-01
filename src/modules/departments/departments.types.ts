@@ -40,12 +40,12 @@ export interface CreateDepartmentInput {
 
 export interface UpdateDepartmentInput {
   readonly parentId: string | null;
-  readonly name: string;
+  readonly name?: string;
   readonly leaderUserId?: string | null;
-  readonly leaderName: string;
-  readonly sortOrder: number;
-  readonly enabled: boolean;
-  readonly description: string;
+  readonly leaderName?: string;
+  readonly sortOrder?: number;
+  readonly enabled?: boolean;
+  readonly description?: string;
 }
 
 export type DepartmentReorderDirection = 'up' | 'down';

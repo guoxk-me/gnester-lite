@@ -252,17 +252,17 @@ export class DepartmentsService {
       }
     }
 
-    entity.parentId = input.parentId;
-    entity.name = input.name.trim();
-    if (input.leaderUserId !== undefined) {
-      entity.leaderUserId = input.leaderUserId;
-    }
-    entity.leaderName = input.leaderName.trim();
-    entity.sortOrder = input.sortOrder;
-    entity.enabled = input.enabled;
-    entity.description = input.description.trim();
-    const saved = await repository.save(entity);
-    return toRecord(saved);
+    // AI modified: a move writes only parentId, preserving simultaneous edits to department details.
+    await repository.update(id, {
+      parentId: input.parentId,
+      name: input.name?.trim(),
+      leaderUserId: input.leaderUserId,
+      leaderName: input.leaderName?.trim(),
+      sortOrder: input.sortOrder,
+      enabled: input.enabled,
+      description: input.description?.trim(),
+    });
+    return toRecord(await repository.findOneByOrFail({ id }));
   }
 
   async reorderDepartment(
