@@ -6,6 +6,11 @@ export const SUPER_ADMIN_ONLY_KEY = 'superAdminOnly';
 export const ALLOW_MUST_CHANGE_PASSWORD_KEY = 'allowMustChangePassword';
 export const SKIP_AUTH_CONTEXT_KEY = 'skipAuthContext';
 
+// Background polling must authenticate without extending the user's idle deadline.
+export const SKIP_SESSION_ACTIVITY_KEY = 'skipSessionActivity';
+export const SkipSessionActivity = () =>
+  SetMetadata(SKIP_SESSION_ACTIVITY_KEY, true);
+
 export interface PermissionRequirement {
   readonly action: string;
   readonly subject: string;

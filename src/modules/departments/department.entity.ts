@@ -22,6 +22,9 @@ export class DepartmentEntity {
   @Column({ type: 'varchar', length: 64 })
   name!: string;
 
+  @Column({ name: 'leader_user_id', type: 'uuid', nullable: true })
+  leaderUserId!: string | null;
+
   @Column({ name: 'leader_name', type: 'varchar', length: 64, default: '' })
   leaderName!: string;
 

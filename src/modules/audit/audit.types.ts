@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = [
   'admin.department_created',
   'admin.department_updated',
   'admin.department_deleted',
+  'admin.department_members_transferred',
+  'admin.department_reordered',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

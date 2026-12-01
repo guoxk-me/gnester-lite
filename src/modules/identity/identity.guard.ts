@@ -12,6 +12,7 @@ import {
   REQUIRED_PERMISSION_KEY,
   SKIP_AUTH_CONTEXT_KEY,
   SUPER_ADMIN_ONLY_KEY,
+  SKIP_SESSION_ACTIVITY_KEY,
   type PermissionRequirement,
 } from '../../common/auth-decorators.js';
 import {
@@ -78,7 +79,10 @@ export class IdentityGuard implements CanActivate {
     const cookies = parseCookies(request.headers.cookie);
     const rawToken = cookies[SESSION_COOKIE_NAME];
     const principal = await this.identity.resolvePrincipal(rawToken, {
-      touchActivity: true,
+      touchActivity: !this.reflector.getAllAndOverride<boolean>(
+        SKIP_SESSION_ACTIVITY_KEY,
+        targets,
+      ),
     });
     if (!principal) {
       throw new AppError({

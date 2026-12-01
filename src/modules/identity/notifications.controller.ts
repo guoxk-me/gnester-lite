@@ -10,7 +10,10 @@ import {
   Req,
 } from '@nestjs/common';
 import { AppError } from '../../common/app-error.js';
-import { RequirePermission } from '../../common/auth-decorators.js';
+import {
+  RequirePermission,
+  SkipSessionActivity,
+} from '../../common/auth-decorators.js';
 import {
   ANNOUNCEMENT_TARGET_SCOPES,
   type AnnouncementTargetScope,
@@ -77,6 +80,7 @@ export class NotificationsController {
     return { data: result };
   }
 
+  @SkipSessionActivity()
   @Get('notifications/unread-count')
   async unreadCount(@Req() request: AuthenticatedRequest) {
     const unreadCount = await this.identity.getUnreadNotificationCount(
@@ -114,7 +118,29 @@ export class NotificationsController {
     return { data: { deleted: true } };
   }
 
-  // --- Super Admin: Announcements ---
+  // Return only picker labels and IDs to announcement managers.
+  @RequirePermission('manage', 'Announcement')
+  @Get('admin/announcements/recipients/:scope')
+  async listRecipients(
+    @Param('scope') scope: string,
+    @Query('keyword') keyword?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    if (scope !== 'users' && scope !== 'roles') {
+      throw new AppError({
+        status: 400,
+        code: 'INVALID_SCOPE',
+        message: '请选择角色或用户',
+      });
+    }
+    const recipients = await this.identity.listAnnouncementRecipients(scope, {
+      keyword: keyword?.trim(),
+      page: parsePositiveInt(page, 1, 10_000),
+      pageSize: parsePositiveInt(pageSize, 20, 100),
+    });
+    return { data: recipients };
+  }
 
   @RequirePermission('manage', 'Announcement')
   @Get('admin/announcements')

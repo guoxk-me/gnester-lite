@@ -39,6 +39,13 @@ function toUserAuthRecord(entity: UserEntity): UserAuthRecord {
   };
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
 @Injectable()
 export class UsersService {
   constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
@@ -51,8 +58,22 @@ export class UsersService {
     id: string,
     manager?: EntityManager,
   ): Promise<UserRecord | null> {
+    if (!isUuid(id)) return null;
     const entity = await this.repo(manager).findOne({ where: { id } });
     return entity ? toUserRecord(entity) : null;
+  }
+
+  async findByIds(
+    ids: readonly string[],
+    manager?: EntityManager,
+  ): Promise<Map<string, UserRecord>> {
+    const validIds = Array.from(new Set(ids.filter(isUuid)));
+    if (!validIds.length) return new Map();
+    const entities = await this.repo(manager)
+      .createQueryBuilder('user')
+      .where('user.id IN (:...ids)', { ids: validIds })
+      .getMany();
+    return new Map(entities.map((entity) => [entity.id, toUserRecord(entity)]));
   }
 
   async findAuthById(
@@ -120,7 +141,9 @@ export class UsersService {
     if (query.roleId) {
       qb.andWhere('user.roleId = :roleId', { roleId: query.roleId });
     }
-    if (query.departmentIds) {
+    if (query.unassignedOnly) {
+      qb.andWhere('user.department_id IS NULL');
+    } else if (query.departmentIds) {
       if (!query.departmentIds.length) {
         return { records: [], total: 0 };
       }
@@ -258,6 +281,22 @@ export class UsersService {
     manager?: EntityManager,
   ): Promise<number> {
     return this.repo(manager).count({ where: { departmentId } });
+  }
+
+  async updateUsersDepartment(
+    userIds: readonly string[],
+    departmentId: string | null,
+    manager?: EntityManager,
+  ): Promise<number> {
+    const validIds = Array.from(new Set(userIds.filter(isUuid)));
+    if (!validIds.length) return 0;
+    const result = await this.repo(manager)
+      .createQueryBuilder()
+      .update(UserEntity)
+      .set({ departmentId })
+      .where('id IN (:...ids)', { ids: validIds })
+      .execute();
+    return result.affected ?? 0;
   }
 
   async countByDepartmentIds(

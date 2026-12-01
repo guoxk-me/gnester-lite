@@ -22,6 +22,7 @@ export interface UserListQuery {
   readonly enabledOnly?: boolean;
   readonly roleId?: string;
   readonly departmentIds?: readonly string[];
+  readonly unassignedOnly?: boolean;
   readonly page: number;
   readonly pageSize: number;
 }

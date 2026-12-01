@@ -4,7 +4,9 @@ import { AppError } from '../../common/app-error.js';
 import { DepartmentEntity } from './department.entity.js';
 import type {
   CreateDepartmentInput,
+  DepartmentLeaderSummary,
   DepartmentRecord,
+  DepartmentReorderDirection,
   DepartmentTreeNode,
   UpdateDepartmentInput,
 } from './departments.types.js';
@@ -22,6 +24,7 @@ function toRecord(entity: DepartmentEntity): DepartmentRecord {
     parentId: entity.parentId,
     code: entity.code,
     name: entity.name,
+    leaderUserId: entity.leaderUserId ?? null,
     leaderName: entity.leaderName,
     sortOrder: entity.sortOrder,
     enabled: entity.enabled,
@@ -88,6 +91,7 @@ export class DepartmentsService {
   buildTree(
     records: readonly DepartmentRecord[],
     userCountByDeptId: ReadonlyMap<string, number>,
+    leaderMap: ReadonlyMap<string, DepartmentLeaderSummary> = new Map(),
   ): readonly DepartmentTreeNode[] {
     const childrenByParent = new Map<string | null, DepartmentRecord[]>();
     const idSet = new Set(records.map((r) => r.id));
@@ -104,11 +108,23 @@ export class DepartmentsService {
       parentId: string | null,
     ): readonly DepartmentTreeNode[] => {
       const list = childrenByParent.get(parentId) ?? [];
-      return list.map((item) => ({
-        ...item,
-        userCount: userCountByDeptId.get(item.id) ?? 0,
-        children: buildNodes(item.id),
-      }));
+      return list.map((item) => {
+        const children = buildNodes(item.id);
+        const userCount = userCountByDeptId.get(item.id) ?? 0;
+        const totalUserCount =
+          userCount +
+          children.reduce((sum, child) => sum + child.totalUserCount, 0);
+        const leader = item.leaderUserId
+          ? (leaderMap.get(item.leaderUserId) ?? null)
+          : null;
+        return {
+          ...item,
+          leader,
+          userCount,
+          totalUserCount,
+          children,
+        };
+      });
     };
 
     return buildNodes(null);
@@ -163,6 +179,7 @@ export class DepartmentsService {
       parentId: input.parentId,
       code: input.code.trim(),
       name: input.name.trim(),
+      leaderUserId: input.leaderUserId ?? null,
       leaderName: input.leaderName.trim(),
       sortOrder: input.sortOrder,
       enabled: input.enabled,
@@ -237,12 +254,66 @@ export class DepartmentsService {
 
     entity.parentId = input.parentId;
     entity.name = input.name.trim();
+    if (input.leaderUserId !== undefined) {
+      entity.leaderUserId = input.leaderUserId;
+    }
     entity.leaderName = input.leaderName.trim();
     entity.sortOrder = input.sortOrder;
     entity.enabled = input.enabled;
     entity.description = input.description.trim();
     const saved = await repository.save(entity);
     return toRecord(saved);
+  }
+
+  async reorderDepartment(
+    id: string,
+    direction: DepartmentReorderDirection,
+    manager?: EntityManager,
+  ): Promise<DepartmentRecord> {
+    if (!isUuid(id)) {
+      throw new AppError({
+        status: 404,
+        code: 'DEPARTMENT_NOT_FOUND',
+        message: '部门不存在',
+      });
+    }
+    const repository = this.repo(manager);
+    const target = await repository.findOne({ where: { id } });
+    if (!target) {
+      throw new AppError({
+        status: 404,
+        code: 'DEPARTMENT_NOT_FOUND',
+        message: '部门不存在',
+      });
+    }
+
+    const qb = repository
+      .createQueryBuilder('dept')
+      .orderBy('dept.sort_order', 'ASC')
+      .addOrderBy('dept.created_at', 'ASC');
+    if (target.parentId === null) {
+      qb.where('dept.parent_id IS NULL');
+    } else {
+      qb.where('dept.parent_id = :parentId', { parentId: target.parentId });
+    }
+    const siblings = await qb.getMany();
+    const index = siblings.findIndex((item) => item.id === id);
+    if (index === -1) return toRecord(target);
+
+    const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    if (swapIndex < 0 || swapIndex >= siblings.length) {
+      return toRecord(target);
+    }
+
+    const reordered = [...siblings];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(swapIndex, 0, moved);
+
+    for (let i = 0; i < reordered.length; i += 1) {
+      reordered[i].sortOrder = (i + 1) * 10;
+    }
+    await repository.save(reordered);
+    return toRecord(moved);
   }
 
   async countChildren(

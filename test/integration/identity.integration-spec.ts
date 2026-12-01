@@ -14,6 +14,7 @@ import { CreateNotificationsTables1764400000000 } from '../../src/database/migra
 import { CreateStoredFilesTable1764450000000 } from '../../src/database/migrations/1764450000000-CreateStoredFilesTable.js';
 import { CreateDepartmentsAndUserDept1764500000000 } from '../../src/database/migrations/1764500000000-CreateDepartmentsAndUserDept.js';
 import { AddUserAvatarUrl1764550000000 } from '../../src/database/migrations/1764550000000-AddUserAvatarUrl.js';
+import { AddDepartmentLeaderUserId1764600000000 } from '../../src/database/migrations/1764600000000-AddDepartmentLeaderUserId.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
@@ -55,6 +56,7 @@ beforeAll(async () => {
       CreateStoredFilesTable1764450000000,
       CreateDepartmentsAndUserDept1764500000000,
       AddUserAvatarUrl1764550000000,
+      AddDepartmentLeaderUserId1764600000000,
     ],
   });
   await migrationConnection.initialize();
@@ -268,11 +270,48 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', memberCtx2)
       .expect(403);
 
+    for (const route of [
+      '/api/admin/announcements',
+      '/api/admin/announcements/recipients/users',
+    ]) {
+      await request(http)
+        .get(route)
+        .set('Cookie', memberCookie2)
+        .set('X-Auth-Context', memberCtx2)
+        .expect(403);
+    }
+
     await request(http)
-      .get('/api/admin/announcements')
+      .patch(`/api/roles/${customRoleId}`)
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        name: '测试成员',
+        permissions: ['read:Components', 'manage:Announcement'],
+      })
+      .expect(200);
+
+    await request(http)
+      .get('/api/admin/announcements/recipients/roles?page=2&pageSize=1')
       .set('Cookie', memberCookie2)
       .set('X-Auth-Context', memberCtx2)
-      .expect(403);
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.data.records).toEqual([
+          { value: customRoleId, label: '测试成员' },
+        ]);
+      });
+
+    await request(http)
+      .get('/api/admin/announcements/recipients/users?keyword=member.one')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.data.records).toEqual([
+          { value: memberId, label: '普通成员 (member.one)' },
+        ]);
+      });
 
     // Non-super-admin cannot list all files, but CAN upload and download a file
     await request(http)
@@ -299,7 +338,26 @@ describe('Identity real-PostgreSQL integration', () => {
     expect(deptTreeRes.body.data.length).toBeGreaterThanOrEqual(1);
     const hqDeptId: string = deptTreeRes.body.data[0].id;
 
-    // Super admin creates a parent + child department, checks cycle prevention (400) and child delete protection (409)
+    // Invalid leaderUserId rejected with 400 LEADER_USER_NOT_FOUND
+    await request(http)
+      .post('/api/departments')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        parentId: hqDeptId,
+        code: 'bad_leader_dept',
+        name: '无效负责人部门',
+        leaderUserId: '00000000-0000-0000-0000-000000000099',
+        leaderName: '',
+        sortOrder: 99,
+        enabled: true,
+        description: '',
+      })
+      .expect(400);
+
+    // Super admin creates a parent + child department with real leaderUserId, checks cycle prevention (400) and child delete protection (409)
     const createdParentDept = await request(http)
       .post('/api/departments')
       .set('Host', '127.0.0.1:3000')
@@ -310,13 +368,16 @@ describe('Identity real-PostgreSQL integration', () => {
         parentId: hqDeptId,
         code: 'qa_center',
         name: '质量保障部',
-        leaderName: '测试负责人',
+        leaderUserId: memberId,
+        leaderName: '',
         sortOrder: 40,
         enabled: true,
         description: '集成测试部门',
       })
       .expect(201);
     const qaDeptId: string = createdParentDept.body.data.id;
+    expect(createdParentDept.body.data.leaderUserId).toBe(memberId);
+    expect(createdParentDept.body.data.leader?.id).toBe(memberId);
 
     const createdChildDept = await request(http)
       .post('/api/departments')
@@ -335,6 +396,72 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(201);
     const qaAutoDeptId: string = createdChildDept.body.data.id;
+
+    // Transfer member into child department, verify includeChildren=0 vs 1 and totalUserCount
+    const assignMemberRes = await request(http)
+      .post('/api/departments/members/transfer')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        userIds: [memberId],
+        targetDepartmentId: qaAutoDeptId,
+      })
+      .expect(201);
+    expect(assignMemberRes.body.data.updatedCount).toBe(1);
+
+    const directOnlyMembers = await request(http)
+      .get(`/api/departments/${qaDeptId}/users?includeChildren=0`)
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    expect(directOnlyMembers.body.data.total).toBe(0);
+
+    const subtreeMembers = await request(http)
+      .get(`/api/departments/${qaDeptId}/users?includeChildren=1`)
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    expect(
+      subtreeMembers.body.data.records.some(
+        (u: { id: string }) => u.id === memberId,
+      ),
+    ).toBe(true);
+
+    // Reorder qaDeptId up among siblings under hqDeptId
+    await request(http)
+      .patch(`/api/departments/${qaDeptId}/reorder`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({ direction: 'up' })
+      .expect(200);
+
+    // Remove member from department (unassign) and verify unassigned endpoint
+    await request(http)
+      .post('/api/departments/members/transfer')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .send({
+        userIds: [memberId],
+        targetDepartmentId: null,
+      })
+      .expect(201);
+
+    const unassignedRes = await request(http)
+      .get('/api/departments/unassigned/users')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    expect(
+      unassignedRes.body.data.records.some(
+        (u: { id: string }) => u.id === memberId,
+      ),
+    ).toBe(true);
 
     // Cycle prevention: moving parent under its own child -> 400
     await request(http)
@@ -431,6 +558,32 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(400);
 
+    await request(http)
+      .patch('/api/auth/profile')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .send({
+        displayName: 'Member One',
+        avatarUrl: uploadedFileRes.body.data.url,
+      })
+      .expect(400);
+    const avatar = await request(http)
+      .post('/api/files/upload')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .attach(
+        'file',
+        Buffer.from(
+          'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+          'base64',
+        ),
+        {
+          filename: 'avatar.gif',
+          contentType: 'image/gif',
+        },
+      )
+      .expect(201);
+
     const updatedProfileRes = await request(http)
       .patch('/api/auth/profile')
       .set('Host', '127.0.0.1:3000')
@@ -440,11 +593,11 @@ describe('Identity real-PostgreSQL integration', () => {
       .send({
         displayName: 'Member One',
         email: 'member1@example.com',
-        avatarUrl: `/api/files/${uploadedFileId}/content`,
+        avatarUrl: avatar.body.data.url,
       })
       .expect(200);
     expect(updatedProfileRes.body.data.user.avatarUrl).toBe(
-      `/api/files/${uploadedFileId}/content`,
+      avatar.body.data.url,
     );
 
     const memberActivityRes = await request(http)
@@ -478,6 +631,12 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
 
+    await request(http)
+      .delete(`/api/files/${avatar.body.data.id}`)
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+
     // Super admin publishes an announcement to all active users
     const publishedAnnouncement = await request(http)
       .post('/api/admin/announcements')
@@ -500,12 +659,26 @@ describe('Identity real-PostgreSQL integration', () => {
     ).toBeGreaterThanOrEqual(2);
 
     // Member receives unread notification, reads it, and readCount updates on admin side
+    // Make the session eligible for activity renewal and verify that polling leaves it alone.
+    const db = application!.get(DataSource);
+    const idleDeadline = new Date(Date.now() + 60 * 60_000);
+    await db.query(
+      `UPDATE sessions SET last_active_at = now() - interval '10 minutes',
+       idle_expires_at = $2 WHERE auth_context = $1`,
+      [memberCtx2, idleDeadline],
+    );
     const memberUnreadBefore = await request(http)
       .get('/api/notifications/unread-count')
       .set('Cookie', memberCookie2)
       .set('X-Auth-Context', memberCtx2)
       .expect(200);
     expect(memberUnreadBefore.body.data.unreadCount).toBeGreaterThanOrEqual(1);
+
+    const [afterPoll] = await db.query(
+      'SELECT idle_expires_at FROM sessions WHERE auth_context = $1',
+      [memberCtx2],
+    );
+    expect(afterPoll.idle_expires_at).toEqual(idleDeadline);
 
     const memberInbox = await request(http)
       .get(
@@ -700,6 +873,14 @@ describe('Identity real-PostgreSQL integration', () => {
         roleId: customRoleId,
         enabled: true,
       })
+      .expect(409);
+
+    await request(http)
+      .post(`/api/users/${adminUserId}/reset-password`)
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
       .expect(409);
 
     // 12. Super admin resets member password, deletes member, then deletes role

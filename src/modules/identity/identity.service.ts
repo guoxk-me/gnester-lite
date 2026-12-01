@@ -27,7 +27,9 @@ import type {
 import { DepartmentsService } from '../departments/departments.service.js';
 import type {
   CreateDepartmentInput,
+  DepartmentLeaderSummary,
   DepartmentRecord,
+  DepartmentReorderDirection,
   DepartmentTreeNode,
   UpdateDepartmentInput,
 } from '../departments/departments.types.js';
@@ -633,6 +635,10 @@ export class IdentityService {
         fieldErrors: { displayName: '请输入显示名称' },
       });
     }
+    if (input.avatarUrl) {
+      // Only bind an existing stored image, including when an API caller skips the upload picker.
+      await this.files.requireAvatarImage(input.avatarUrl.split('/')[3] ?? '');
+    }
     const updatedUser = await this.users.updateSelfProfile(
       principal.user.id,
       input,
@@ -960,11 +966,18 @@ export class IdentityService {
   }
 
   async listUsers(
-    query: UserListQuery & { readonly departmentId?: string },
+    query: UserListQuery & {
+      readonly departmentId?: string;
+      readonly includeSubDepartments?: boolean;
+    },
   ): Promise<{ records: readonly AdminUserListItem[]; total: number }> {
-    const departmentIds = query.departmentId
-      ? await this.departments.getSubtreeIds([query.departmentId])
-      : undefined;
+    const departmentIds = query.unassignedOnly
+      ? undefined
+      : query.departmentId
+        ? query.includeSubDepartments === false
+          ? [query.departmentId]
+          : await this.departments.getSubtreeIds([query.departmentId])
+        : undefined;
     const result = await this.users.listUsers({
       ...query,
       departmentIds,
@@ -1236,6 +1249,14 @@ export class IdentityService {
     targetId: string,
     actor?: AuthenticatedPrincipal,
   ): Promise<ResetPasswordResult> {
+    // AI modified: administrative reset revokes every session, including the caller's.
+    if (actor?.user.id === targetId) {
+      throw new AppError({
+        status: 409,
+        code: 'SELF_MODIFICATION_FORBIDDEN',
+        message: '请在个人中心修改自己的密码',
+      });
+    }
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await hashPassword(temporaryPassword);
     const now = new Date();
@@ -1405,6 +1426,30 @@ export class IdentityService {
     await this.notifications.deleteUserNotification(principal.user.id, id);
   }
 
+  async listAnnouncementRecipients(
+    scope: 'roles' | 'users',
+    query: RoleListQuery,
+  ) {
+    if (scope === 'roles') {
+      const { records, total } = await this.access.listRoles(query);
+      return {
+        records: records.map((role) => ({ value: role.id, label: role.name })),
+        total,
+      };
+    }
+    const { records, total } = await this.users.listUsers({
+      ...query,
+      enabledOnly: true,
+    });
+    return {
+      records: records.map((user) => ({
+        value: user.id,
+        label: `${user.displayName} (${user.username})`,
+      })),
+      total,
+    };
+  }
+
   async listAnnouncements(
     query: AnnouncementListQuery,
   ): Promise<AnnouncementListResult> {
@@ -1552,6 +1597,15 @@ export class IdentityService {
 
   // --- Departments ---
 
+  private toLeaderSummary(user: UserRecord): DepartmentLeaderSummary {
+    return {
+      id: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+    };
+  }
+
   async listDepartmentTree(
     options: { readonly enabledOnly?: boolean } = {},
   ): Promise<readonly DepartmentTreeNode[]> {
@@ -1559,14 +1613,43 @@ export class IdentityService {
       this.departments.listAll(options),
       this.users.countByDepartmentIds(),
     ]);
-    return this.departments.buildTree(all, userCountByDeptId);
+    const leaderIds = all
+      .map((item) => item.leaderUserId)
+      .filter((id): id is string => Boolean(id));
+    const leaderUsers = await this.users.findByIds(leaderIds);
+    const leaderMap = new Map<string, DepartmentLeaderSummary>();
+    for (const [userId, user] of leaderUsers) {
+      leaderMap.set(userId, this.toLeaderSummary(user));
+    }
+    return this.departments.buildTree(all, userCountByDeptId, leaderMap);
   }
 
   async createDepartment(
     input: CreateDepartmentInput,
     actor: AuthenticatedPrincipal,
   ): Promise<DepartmentRecord> {
-    const created = await this.departments.createDepartment(input);
+    let leader: DepartmentLeaderSummary | null = null;
+    let resolvedLeaderName = input.leaderName;
+    if (input.leaderUserId) {
+      const leaderUser = await this.users.findById(input.leaderUserId);
+      if (!leaderUser) {
+        throw new AppError({
+          status: 400,
+          code: 'LEADER_USER_NOT_FOUND',
+          message: '所选部门负责人不存在',
+          fieldErrors: { leaderUserId: '所选部门负责人不存在' },
+        });
+      }
+      leader = this.toLeaderSummary(leaderUser);
+      resolvedLeaderName = leaderUser.displayName;
+    } else if (input.leaderUserId === null) {
+      resolvedLeaderName = '';
+    }
+
+    const created = await this.departments.createDepartment({
+      ...input,
+      leaderName: resolvedLeaderName,
+    });
     await this.recordAudit({
       actorUserId: actor.user.id,
       actorUsername: actor.user.username,
@@ -1578,9 +1661,13 @@ export class IdentityService {
       status: 'success',
       ipAddress: actor.session.ipAddress,
       userAgent: actor.session.userAgent,
-      detail: { parentId: created.parentId, enabled: created.enabled },
+      detail: {
+        parentId: created.parentId,
+        leaderUserId: created.leaderUserId,
+        enabled: created.enabled,
+      },
     });
-    return created;
+    return { ...created, leader };
   }
 
   async updateDepartment(
@@ -1588,7 +1675,32 @@ export class IdentityService {
     input: UpdateDepartmentInput,
     actor: AuthenticatedPrincipal,
   ): Promise<DepartmentRecord> {
-    const updated = await this.departments.updateDepartment(id, input);
+    let leader: DepartmentLeaderSummary | null = null;
+    let resolvedLeaderName = input.leaderName;
+    if (input.leaderUserId) {
+      const leaderUser = await this.users.findById(input.leaderUserId);
+      if (!leaderUser) {
+        throw new AppError({
+          status: 400,
+          code: 'LEADER_USER_NOT_FOUND',
+          message: '所选部门负责人不存在',
+          fieldErrors: { leaderUserId: '所选部门负责人不存在' },
+        });
+      }
+      leader = this.toLeaderSummary(leaderUser);
+      resolvedLeaderName = leaderUser.displayName;
+    } else if (input.leaderUserId === null) {
+      resolvedLeaderName = '';
+    }
+
+    const updated = await this.departments.updateDepartment(id, {
+      ...input,
+      leaderName: resolvedLeaderName,
+    });
+    if (!leader && updated.leaderUserId) {
+      const existingLeader = await this.users.findById(updated.leaderUserId);
+      leader = existingLeader ? this.toLeaderSummary(existingLeader) : null;
+    }
     await this.recordAudit({
       actorUserId: actor.user.id,
       actorUsername: actor.user.username,
@@ -1600,7 +1712,116 @@ export class IdentityService {
       status: 'success',
       ipAddress: actor.session.ipAddress,
       userAgent: actor.session.userAgent,
-      detail: { parentId: updated.parentId, enabled: updated.enabled },
+      detail: {
+        parentId: updated.parentId,
+        leaderUserId: updated.leaderUserId,
+        enabled: updated.enabled,
+      },
+    });
+    return { ...updated, leader };
+  }
+
+  async transferDepartmentMembers(
+    input: {
+      readonly userIds: readonly string[];
+      readonly targetDepartmentId: string | null;
+    },
+    actor: AuthenticatedPrincipal,
+  ): Promise<{
+    readonly updatedCount: number;
+    readonly targetDepartmentId: string | null;
+    readonly targetDepartmentName: string | null;
+  }> {
+    const uniqueIds = Array.from(
+      new Set(input.userIds.map((id) => id.trim()).filter(Boolean)),
+    );
+    if (!uniqueIds.length || uniqueIds.length > 100) {
+      throw new AppError({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: '请选择 1 至 100 名成员进行部门调整',
+      });
+    }
+
+    const { updatedCount, targetDepartment } =
+      await this.dataSource.transaction(async (manager) => {
+        let resolvedDepartment: DepartmentRecord | null = null;
+        if (input.targetDepartmentId !== null) {
+          resolvedDepartment = await this.departments.findById(
+            input.targetDepartmentId,
+            manager,
+          );
+          if (!resolvedDepartment) {
+            throw new AppError({
+              status: 400,
+              code: 'DEPARTMENT_NOT_FOUND',
+              message: '目标部门不存在',
+            });
+          }
+        }
+        const foundUsers = await this.users.findByIds(uniqueIds, manager);
+        if (foundUsers.size !== uniqueIds.length) {
+          throw new AppError({
+            status: 404,
+            code: 'USER_NOT_FOUND',
+            message: '部分所选用户不存在',
+          });
+        }
+        const count = await this.users.updateUsersDepartment(
+          uniqueIds,
+          resolvedDepartment?.id ?? null,
+          manager,
+        );
+        return { updatedCount: count, targetDepartment: resolvedDepartment };
+      });
+
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.department_members_transferred',
+      targetType: 'department',
+      targetId: targetDepartment?.id ?? 'unassigned',
+      targetLabel: targetDepartment
+        ? `${targetDepartment.name} (${targetDepartment.code})`
+        : '未分配部门',
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: {
+        userIds: uniqueIds,
+        updatedCount,
+        targetDepartmentId: targetDepartment?.id ?? null,
+      },
+    });
+
+    return {
+      updatedCount,
+      targetDepartmentId: targetDepartment?.id ?? null,
+      targetDepartmentName: targetDepartment?.name ?? null,
+    };
+  }
+
+  async reorderDepartment(
+    id: string,
+    direction: DepartmentReorderDirection,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DepartmentRecord> {
+    const updated = await this.dataSource.transaction((manager) =>
+      this.departments.reorderDepartment(id, direction, manager),
+    );
+    await this.recordAudit({
+      actorUserId: actor.user.id,
+      actorUsername: actor.user.username,
+      actorDisplayName: actor.user.displayName,
+      action: 'admin.department_reordered',
+      targetType: 'department',
+      targetId: updated.id,
+      targetLabel: `${updated.name} (${updated.code})`,
+      status: 'success',
+      ipAddress: actor.session.ipAddress,
+      userAgent: actor.session.userAgent,
+      detail: { direction, sortOrder: updated.sortOrder },
     });
     return updated;
   }

@@ -176,6 +176,23 @@ export class FilesService {
     };
   }
 
+  async requireAvatarImage(id: string): Promise<void> {
+    const file = isUuid(id)
+      ? await this.repo().findOne({ select: { mimeType: true }, where: { id } })
+      : null;
+    if (
+      !file ||
+      !ALLOWED_MIME_SET.has(file.mimeType) ||
+      !file.mimeType.startsWith('image/')
+    ) {
+      throw new AppError({
+        status: 400,
+        code: 'INVALID_AVATAR_FILE',
+        message: '请选择已上传的图片作为头像',
+      });
+    }
+  }
+
   async getFileContent(id: string): Promise<StoredFileContentResult> {
     if (!isUuid(id)) {
       throw new AppError({

@@ -50,20 +50,50 @@ export class DepartmentsController {
   async listMembers(
     @Param('id') id: string,
     @Query('keyword') keyword?: string,
+    @Query('includeChildren') includeChildren?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
     const parsedPage = Number(page);
     const parsedPageSize = Number(pageSize);
+    const isAll = id === 'all';
+    const isUnassigned = id === 'unassigned';
+    const includeSubDepartments =
+      includeChildren !== '0' && includeChildren !== 'false';
+
     const result = await this.identity.listUsers({
       keyword,
-      departmentId: id === 'all' ? undefined : id,
+      departmentId: isAll || isUnassigned ? undefined : id,
+      unassignedOnly: isUnassigned || undefined,
+      includeSubDepartments,
       page: Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
       pageSize:
         Number.isInteger(parsedPageSize) && parsedPageSize >= 1
           ? Math.min(parsedPageSize, 100)
           : 20,
     });
+    return { data: result };
+  }
+
+  @RequirePermission('manage', 'Department')
+  @Post('members/transfer')
+  async transferMembers(
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const input =
+      typeof body === 'object' && body !== null
+        ? (body as Record<string, unknown>)
+        : {};
+    const userIds = Array.isArray(input.userIds)
+      ? input.userIds.filter((item): item is string => typeof item === 'string')
+      : [];
+    const targetDepartmentId = parseNullableId(input.targetDepartmentId);
+
+    const result = await this.identity.transferDepartmentMembers(
+      { userIds, targetDepartmentId },
+      request.principal!,
+    );
     return { data: result };
   }
 
@@ -77,6 +107,8 @@ export class DepartmentsController {
     const parentId = parseNullableId(input.parentId);
     const code = typeof input.code === 'string' ? input.code.trim() : '';
     const name = typeof input.name === 'string' ? input.name.trim() : '';
+    const leaderUserId =
+      'leaderUserId' in input ? parseNullableId(input.leaderUserId) : undefined;
     const leaderName =
       typeof input.leaderName === 'string' ? input.leaderName.trim() : '';
     const description =
@@ -101,10 +133,48 @@ export class DepartmentsController {
     }
 
     const created = await this.identity.createDepartment(
-      { parentId, code, name, leaderName, sortOrder, enabled, description },
+      {
+        parentId,
+        code,
+        name,
+        leaderUserId,
+        leaderName,
+        sortOrder,
+        enabled,
+        description,
+      },
       request.principal!,
     );
     return { data: created };
+  }
+
+  @RequirePermission('manage', 'Department')
+  @Patch(':id/reorder')
+  async reorder(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const input =
+      typeof body === 'object' && body !== null
+        ? (body as Record<string, unknown>)
+        : {};
+    const direction = input.direction;
+    if (direction !== 'up' && direction !== 'down') {
+      throw new AppError({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: '排序方向仅支持 up 或 down',
+        fieldErrors: { direction: '排序方向仅支持 up 或 down' },
+      });
+    }
+
+    const updated = await this.identity.reorderDepartment(
+      id,
+      direction,
+      request.principal!,
+    );
+    return { data: updated };
   }
 
   @RequirePermission('manage', 'Department')
@@ -120,6 +190,8 @@ export class DepartmentsController {
         : {};
     const parentId = parseNullableId(input.parentId);
     const name = typeof input.name === 'string' ? input.name.trim() : '';
+    const leaderUserId =
+      'leaderUserId' in input ? parseNullableId(input.leaderUserId) : undefined;
     const leaderName =
       typeof input.leaderName === 'string' ? input.leaderName.trim() : '';
     const description =
@@ -138,7 +210,15 @@ export class DepartmentsController {
 
     const updated = await this.identity.updateDepartment(
       id,
-      { parentId, name, leaderName, sortOrder, enabled, description },
+      {
+        parentId,
+        name,
+        leaderUserId,
+        leaderName,
+        sortOrder,
+        enabled,
+        description,
+      },
       request.principal!,
     );
     return { data: updated };
