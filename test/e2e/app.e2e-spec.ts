@@ -1,3 +1,4 @@
+import { setupSwagger } from '../../src/openapi/swagger.js';
 import { Test } from '@nestjs/testing';
 import {
   Controller,
@@ -63,7 +64,7 @@ afterAll(async () => {
 });
 describe('HTTP foundation', () => {
   let app: INestApplication<Server>;
-  beforeEach(async () => {
+  async function startApp(mode: 'test' | 'development' | 'production') {
     query.mockReset().mockResolvedValue([]);
     release.mockClear();
     end.mockClear();
@@ -79,11 +80,41 @@ describe('HTTP foundation', () => {
     app = module.createNestApplication();
     app.useLogger(logging.logger);
     registerRequestLogging(app);
+    setupSwagger(app, mode);
     await app.init();
     events.length = 0;
-  });
+  }
+  beforeEach(() => startApp('test'));
   afterEach(async () => {
     await app.close();
+  });
+  it('publishes health and auth contracts alongside Swagger UI', async () => {
+    const server = app.getHttpServer();
+    await request(server)
+      .get('/docs')
+      .expect(200)
+      .expect(/Swagger UI/);
+    const { body } = await request(server).get('/docs-json').expect(200);
+    expect(body.paths['/health/ready'].get.responses).toHaveProperty('503');
+    expect(
+      body.paths['/api/auth/session'].get.responses['200'].content[
+        'application/json'
+      ].schema.$ref,
+    ).toContain('NullableSessionEnvelopeDto');
+    expect(
+      body.paths['/api/auth/login'].post.requestBody.content['application/json']
+        .schema.$ref,
+    ).toContain('LoginRequestDto');
+    expect(body.components.schemas.AppErrorResponseDto.required).toContain(
+      'requestId',
+    );
+  });
+  it('leaves all documentation routes unregistered in production', async () => {
+    await app.close();
+    await startApp('production');
+    for (const path of ['/docs', '/docs-json', '/docs-yaml']) {
+      await request(app.getHttpServer()).get(path).expect(404);
+    }
   });
   it('preserves the starter endpoint and generates trusted request IDs', async () => {
     const response = await request(app.getHttpServer())

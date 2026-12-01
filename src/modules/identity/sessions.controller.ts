@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Delete,
@@ -28,6 +29,7 @@ function parsePositiveInt(
 }
 
 @SuperAdminOnly()
+@ApiTags('sessions')
 @Controller('api/sessions')
 export class AdminSessionsController {
   constructor(

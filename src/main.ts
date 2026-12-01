@@ -1,3 +1,4 @@
+import { setupSwagger } from './openapi/swagger.js';
 import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
 import { pino } from 'pino';
@@ -85,6 +86,7 @@ try {
     abortOnError: false,
   });
   registerRequestLogging(app);
+  setupSwagger(app, configuration.mode);
   process.once('SIGTERM', () => {
     void stop(0, 'SIGTERM');
   });

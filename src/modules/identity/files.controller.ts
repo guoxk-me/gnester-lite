@@ -1,3 +1,4 @@
+import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -56,6 +57,7 @@ function decodeOriginalName(raw: string): string {
   return raw;
 }
 
+@ApiTags('files')
 @Controller('api/files')
 export class FilesController {
   constructor(
@@ -105,6 +107,7 @@ export class FilesController {
     return { data: uploaded };
   }
 
+  @ApiOperation({ security: [{ session: [] }] })
   @SkipAuthContext()
   @AllowMustChangePassword()
   @Get(':id/content')

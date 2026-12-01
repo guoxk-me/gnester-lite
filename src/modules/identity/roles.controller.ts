@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -50,6 +51,7 @@ function parsePermissions(raw: unknown): PermissionGrant[] {
 }
 
 @SuperAdminOnly()
+@ApiTags('roles')
 @Controller('api/roles')
 export class RolesController {
   constructor(

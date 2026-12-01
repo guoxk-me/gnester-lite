@@ -207,3 +207,9 @@ pnpm verify:all   # 上述全部 + 真实隔离数据库、迁移和 ESM 启停
 真实验收覆盖 Nest 连接、健康变化、迁移生成／执行／插入／回退、跨工作目录 ESM 启动、忽略生产 `.env`、SIGTERM 最终日志刷新／连接释放、开发格式化 worker 关闭、无开发依赖的生产启动、配置／数据库／监听失败和进程级异常退出。迁移 fixture 的 `migration_probe` 仅是一次性验证表。
 
 单独执行：`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm check:boundaries`、`pnpm test`、`pnpm test:e2e`、`pnpm test:integration`。`pnpm format` 自动整理格式。验收不等于业务完成、提交、部署或生产验证，实际执行记录见共享 PRD。
+
+## OpenAPI
+
+In development and test, open `/docs` for Swagger UI or fetch `/docs-json` for the generated contract. Production does not register the documentation routes. Health probes, session lookup, login, logout and shared error responses have explicit wire schemas. The remaining management routes are grouped by controller.
+
+Run `pnpm run openapi:export` to write `openapi.json` using the same controllers without starting HTTP or connecting to PostgreSQL. Pass `--out <path>` for a different destination. After building, `node dist/commands/openapi-export.js --stdout` writes only JSON to stdout.

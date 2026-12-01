@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -51,6 +52,7 @@ function parseStringArray(raw: unknown): string[] {
     .filter(Boolean);
 }
 
+@ApiTags('notifications')
 @Controller('api')
 export class NotificationsController {
   constructor(

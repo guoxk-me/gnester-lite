@@ -1,4 +1,21 @@
 import {
+  ApiTags,
+  ApiOperation,
+  ApiOkResponse,
+  ApiBody,
+  ApiBadRequestResponse,
+  ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
+  ApiConflictResponse,
+} from '@nestjs/swagger';
+import {
+  AppErrorResponseDto,
+  LoginRequestDto,
+  SessionEnvelopeDto,
+  NullableSessionEnvelopeDto,
+  LogoutEnvelopeDto,
+} from '../../openapi/openapi.dto.js';
+import {
   Body,
   Controller,
   Delete,
@@ -30,6 +47,7 @@ import type { HttpConfiguration } from '../../config/configuration.js';
 import { IdentityService } from './identity.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
+@ApiTags('auth')
 @Controller('api/auth')
 export class AuthController {
   constructor(
@@ -59,8 +77,12 @@ export class AuthController {
   }
 
   @Public()
+  @ApiOperation({ security: [{}, { session: [] }] })
+  @ApiOkResponse({ type: NullableSessionEnvelopeDto })
   @Get('session')
-  async getSession(@Req() request: AuthenticatedRequest) {
+  async getSession(
+    @Req() request: AuthenticatedRequest,
+  ): Promise<NullableSessionEnvelopeDto> {
     const cookies = parseCookies(request.headers.cookie);
     const principal = await this.identity.resolvePrincipal(
       cookies[SESSION_COOKIE_NAME],
@@ -77,13 +99,19 @@ export class AuthController {
   }
 
   @Public()
+  @ApiOperation({ security: [] })
+  @ApiBody({ type: LoginRequestDto })
+  @ApiOkResponse({ type: SessionEnvelopeDto })
+  @ApiBadRequestResponse({ type: AppErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: AppErrorResponseDto })
+  @ApiForbiddenResponse({ type: AppErrorResponseDto })
   @Post('login')
   @HttpCode(200)
   async login(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
-  ) {
+  ): Promise<SessionEnvelopeDto> {
     const input =
       typeof body === 'object' && body !== null
         ? (body as Record<string, unknown>)
@@ -115,12 +143,16 @@ export class AuthController {
   }
 
   @AllowMustChangePassword()
+  @ApiOkResponse({ type: LogoutEnvelopeDto })
+  @ApiUnauthorizedResponse({ type: AppErrorResponseDto })
+  @ApiForbiddenResponse({ type: AppErrorResponseDto })
+  @ApiConflictResponse({ type: AppErrorResponseDto })
   @Post('logout')
   @HttpCode(200)
   async logout(
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
-  ) {
+  ): Promise<LogoutEnvelopeDto> {
     await this.identity.logoutCurrent(request.principal!);
     response.setHeader(
       'Set-Cookie',

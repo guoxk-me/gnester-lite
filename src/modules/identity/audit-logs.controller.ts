@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Inject, Query } from '@nestjs/common';
 import { RequirePermission } from '../../common/auth-decorators.js';
 import type { AuditStatus } from '../audit/audit.types.js';
@@ -15,6 +16,7 @@ function parsePositiveInt(
 }
 
 @RequirePermission('read', 'AuditLog')
+@ApiTags('audit-logs')
 @Controller('api/audit-logs')
 export class AuditLogsController {
   constructor(

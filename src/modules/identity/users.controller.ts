@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -28,6 +29,7 @@ function parsePositiveInt(
 }
 
 @SuperAdminOnly()
+@ApiTags('users')
 @Controller('api/users')
 export class UsersController {
   constructor(

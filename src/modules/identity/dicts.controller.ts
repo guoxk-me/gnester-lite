@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -41,6 +42,7 @@ function parseSortOrder(raw: unknown): number {
   return Math.max(-9999, Math.min(9999, Math.trunc(value)));
 }
 
+@ApiTags('dicts')
 @Controller('api/dicts')
 export class DictsController {
   constructor(
