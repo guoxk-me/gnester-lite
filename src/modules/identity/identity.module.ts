@@ -7,6 +7,9 @@ import { DictsModule } from '../dicts/dicts.module.js';
 import { FilesModule } from '../files/files.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { SettingsModule } from '../settings/settings.module.js';
+import { DashboardController } from './dashboard.controller.js';
+import { SettingsController } from './settings.controller.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuditLogsController } from './audit-logs.controller.js';
 import { AuthController } from './auth.controller.js';
@@ -28,11 +31,14 @@ import { UsersController } from './users.controller.js';
     DictsModule,
     FilesModule,
     NotificationsModule,
+    SettingsModule,
     UsersModule,
     SessionsModule,
   ],
   controllers: [
     AuthController,
+    SettingsController,
+    DashboardController,
     UsersController,
     RolesController,
     AdminSessionsController,

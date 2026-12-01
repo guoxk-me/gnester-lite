@@ -56,6 +56,46 @@ export class AuditService {
     return toAuditLogRecord(saved);
   }
 
+  async activityOverview(days: number, actorId: string | null) {
+    const today = new Date().toISOString().slice(0, 10);
+    const start = new Date(today + 'T00:00:00Z');
+    start.setUTCDate(start.getUTCDate() - days + 1);
+    const rows = await this.dataSource.query<
+      { date: string; action: string; count: number }[]
+    >(
+      "SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS date,action,count(*)::int AS count FROM audit_logs WHERE created_at >= $1 AND created_at < $2 AND ($3::uuid IS NULL OR actor_user_id=$3) GROUP BY 1,action",
+      [start, new Date(start.getTime() + days * 86400000), actorId],
+    );
+    const activityTrend = Array.from({ length: days }, (_, i) => ({
+      date: new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10),
+      logins: 0,
+      operations: 0,
+    }));
+    const categories = new Map<string, number>();
+    for (const row of rows) {
+      const day = activityTrend.find((d) => d.date === row.date);
+      if (!day) continue;
+      if (row.action === 'auth.login') day.logins += row.count;
+      else day.operations += row.count;
+      categories.set(row.action, (categories.get(row.action) ?? 0) + row.count);
+    }
+    return {
+      activityTrend,
+      actionBreakdown: [...categories]
+        .map(([category, count]) => ({ category, count }))
+        .sort(
+          (a, b) => b.count - a.count || a.category.localeCompare(b.category),
+        )
+        .slice(0, 8),
+    };
+  }
+  async recentFailedLogins(userId: string, now: Date): Promise<number> {
+    const rows = await this.dataSource.query<{ count: number }[]>(
+      "SELECT count(*)::int AS count FROM audit_logs WHERE actor_user_id=$1 AND action='auth.login' AND status='failure' AND detail->>'reason'='INVALID_CREDENTIALS' AND created_at > GREATEST($2::timestamptz,COALESCE((SELECT max(created_at) FROM audit_logs WHERE actor_user_id=$1 AND action='auth.login' AND status='success'),'-infinity'))",
+      [userId, new Date(now.getTime() - 15 * 60_000)],
+    );
+    return rows[0]?.count ?? 0;
+  }
   async listLogs(
     query: AuditLogListQuery,
     manager?: EntityManager,

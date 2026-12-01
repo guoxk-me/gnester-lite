@@ -152,6 +152,21 @@ export class DictsController {
   }
 
   @RequirePermission('manage', 'Dict')
+  @Post('types/:typeId/items/import')
+  async importItems(
+    @Param('typeId') typeId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return {
+      data: await this.identity.importDictItems(
+        typeId,
+        body,
+        request.principal!,
+      ),
+    };
+  }
+  @RequirePermission('manage', 'Dict')
   @Get('types/:typeId/items')
   async listItems(
     @Param('typeId') typeId: string,

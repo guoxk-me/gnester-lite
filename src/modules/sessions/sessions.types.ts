@@ -32,6 +32,8 @@ export interface SessionSummary {
 }
 
 export interface CreateSessionInput {
+  readonly idleMinutes?: number;
+  readonly rememberDays?: number;
   readonly userId: string;
   readonly remember: boolean;
   readonly userAgent: string;

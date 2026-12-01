@@ -106,6 +106,16 @@ export class AccessService {
     return toRoleRecord(loaded);
   }
 
+  async idForCode(code: string, manager?: EntityManager) {
+    return (
+      (
+        await this.repo(manager).findOne({
+          select: { id: true },
+          where: { code },
+        })
+      )?.id ?? null
+    );
+  }
   async findById(
     id: string,
     manager?: EntityManager,
@@ -138,6 +148,13 @@ export class AccessService {
     return new Map(entities.map((e) => [e.id, toRoleRecord(e)]));
   }
 
+  roleDistribution() {
+    return this.dataSource.query<
+      { roleCode: string; roleName: string; count: number }[]
+    >(
+      'SELECT r.code AS "roleCode", r.name AS "roleName",count(u.id)::int AS count FROM roles r LEFT JOIN users u ON u.role_id=r.id GROUP BY r.id ORDER BY count DESC,r.code',
+    );
+  }
   async listRoles(
     query: RoleListQuery,
     manager?: EntityManager,

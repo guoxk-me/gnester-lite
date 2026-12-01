@@ -51,6 +51,16 @@ export class DepartmentsService {
     return (manager ?? this.dataSource.manager).getRepository(DepartmentEntity);
   }
 
+  async idForCode(code: string, manager?: EntityManager) {
+    return (
+      (
+        await this.repo(manager).findOne({
+          select: { id: true },
+          where: { code },
+        })
+      )?.id ?? null
+    );
+  }
   async findById(
     id: string,
     manager?: EntityManager,

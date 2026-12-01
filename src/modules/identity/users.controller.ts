@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Inject,
   Param,
@@ -62,6 +63,14 @@ export class UsersController {
     return { data: user };
   }
 
+  @Header('Cache-Control', 'no-store')
+  @Post('import')
+  async importUsers(
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return { data: await this.identity.importUsers(body, request.principal!) };
+  }
   @Post()
   async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input =

@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { Server } from 'node:net';
+import type { Server } from 'node:http';
 import { Test } from '@nestjs/testing';
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { registerImportBodyLimit } from '../../src/common/import-body-limit.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
 import { InitIdentitySchema1764250000000 } from '../../src/database/migrations/1764250000000-InitIdentitySchema.js';
@@ -16,6 +17,7 @@ import { CreateDepartmentsAndUserDept1764500000000 } from '../../src/database/mi
 import { AddUserAvatarUrl1764550000000 } from '../../src/database/migrations/1764550000000-AddUserAvatarUrl.js';
 import { AddDepartmentLeaderUserId1764600000000 } from '../../src/database/migrations/1764600000000-AddDepartmentLeaderUserId.js';
 import { CreateCompletedWrites1764650000000 } from '../../src/database/migrations/1764650000000-CreateCompletedWrites.js';
+import { CreateSystemSettingsTable1764700000000 } from '../../src/database/migrations/1764700000000-CreateSystemSettingsTable.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
@@ -27,7 +29,7 @@ const logging = new LoggingRuntime(configuration);
 
 let maintenanceConnection: DataSource;
 let migrationConnection: DataSource;
-let application: INestApplication<Server> | undefined;
+let application: NestExpressApplication<Server> | undefined;
 let hasCreatedDatabase = false;
 
 function extractCookies(setCookieHeader: unknown): string {
@@ -59,6 +61,7 @@ beforeAll(async () => {
       AddUserAvatarUrl1764550000000,
       AddDepartmentLeaderUserId1764600000000,
       CreateCompletedWrites1764650000000,
+      CreateSystemSettingsTable1764700000000,
     ],
   });
   await migrationConnection.initialize();
@@ -71,6 +74,7 @@ beforeAll(async () => {
   }).compile();
   application = moduleRef.createNestApplication();
   registerRequestLogging(application);
+  registerImportBodyLimit(application);
   await application.init();
 }, 60_000);
 
@@ -160,6 +164,49 @@ describe('Identity real-PostgreSQL integration', () => {
     expect(changePwRes.body.data.mustChangePassword).toBe(false);
     expect(rotatedAuthContext).toBeTruthy();
 
+    const adminHeaders = {
+      Cookie: rotatedCookie,
+      'X-Auth-Context': rotatedAuthContext,
+      Host: '127.0.0.1:3000',
+      Origin: 'http://127.0.0.1:3000',
+    };
+    const bundle = (
+      await request(http).get('/api/settings').set(adminHeaders).expect(200)
+    ).body.data;
+    expect(bundle.settings.security.passwordMinLength).toBe(8);
+    await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send({
+        ...bundle.settings,
+        security: {
+          ...bundle.settings.security,
+          requirePasswordChangeOnFirstLogin: false,
+        },
+      })
+      .expect(400);
+    await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send({
+        ...bundle.settings,
+        site: { ...bundle.settings.site, siteName: 'Operations' },
+      })
+      .expect(200);
+    const publicSite = (
+      await request(http).get('/api/settings/public').expect(200)
+    ).body.data;
+    expect(publicSite.siteName).toBe('Operations');
+    expect(publicSite.security).toBeUndefined();
+    const overview = (
+      await request(http)
+        .get('/api/dashboard/overview?days=30')
+        .set(adminHeaders)
+        .expect(200)
+    ).body.data;
+    expect(overview.scope).toBe('global');
+    expect(overview.activityTrend).toHaveLength(30);
+    expect(overview.roleDistribution.length).toBeGreaterThan(0);
     // 6. Stale X-Auth-Context returns 409 AUTH_CONTEXT_MISMATCH
     const mismatchRes = await request(http)
       .get('/api/users')
@@ -184,6 +231,112 @@ describe('Identity real-PostgreSQL integration', () => {
       .expect(201);
     const customRoleId: string = roleRes.body.data.id;
 
+    const batchUser = {
+      username: 'imported.one',
+      displayName: 'Imported One',
+      roleCode: 'qa_member',
+    };
+    const batchUsers = (
+      await request(http)
+        .post('/api/users/import')
+        .set(adminHeaders)
+        .send({ rows: [batchUser, { ...batchUser, rowNumber: 10 }] })
+        .expect(201)
+    ).body.data;
+    expect(batchUsers.created).toBe(1);
+    expect(batchUsers.errors[0].rowNumber).toBe(10);
+    expect(batchUsers.credentials[0].temporaryPassword).toBeTruthy();
+    const imported = (
+      await request(http)
+        .get('/api/users?keyword=imported.one')
+        .set(adminHeaders)
+        .expect(200)
+    ).body.data.records[0];
+    expect(imported.mustChangePassword).toBe(true);
+    const policies = {
+      ...bundle.settings,
+      security: {
+        ...bundle.settings.security,
+        passwordMinLength: 20,
+        sessionIdleTimeoutMinutes: 10,
+        rememberMeDays: 2,
+        maxLoginFailures: 1,
+      },
+      upload: { maxFileSizeMb: 1, allowedMimeTypes: ['image/png'] },
+    };
+    await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send(policies)
+      .expect(200);
+    const credentials = {
+      username: batchUser.username,
+      password: batchUsers.credentials[0].temporaryPassword,
+    };
+    const ordinary = await request(http)
+      .post('/api/auth/login')
+      .set('Origin', adminHeaders.Origin)
+      .set('Host', adminHeaders.Host)
+      .send({ ...credentials, remember: false })
+      .expect(200);
+    expect(ordinary.body.data.expiresAt - Date.now()).toBeGreaterThan(
+      9 * 60_000,
+    );
+    expect(ordinary.body.data.expiresAt - Date.now()).toBeLessThanOrEqual(
+      10 * 60_000,
+    );
+    const remembered = await request(http)
+      .post('/api/auth/login')
+      .set('Origin', adminHeaders.Origin)
+      .set('Host', adminHeaders.Host)
+      .send({ ...credentials, remember: true })
+      .expect(200);
+    expect(remembered.body.data.expiresAt - Date.now()).toBeGreaterThan(
+      47 * 3600000,
+    );
+    const userHeaders = {
+      ...adminHeaders,
+      Cookie: extractCookies(ordinary.headers['set-cookie']),
+      'X-Auth-Context': ordinary.body.data.authContext,
+    };
+    const short = await request(http)
+      .post('/api/auth/change-password')
+      .set(userHeaders)
+      .send({
+        currentPassword: credentials.password,
+        newPassword: 'ShortPassword123',
+      })
+      .expect(400);
+    expect(short.body.code).toBe('WEAK_PASSWORD');
+    await request(http)
+      .post('/api/auth/login')
+      .set('Origin', adminHeaders.Origin)
+      .set('Host', adminHeaders.Host)
+      .send({ ...credentials, password: 'wrong' })
+      .expect(401);
+    await request(http)
+      .post('/api/auth/login')
+      .set('Origin', adminHeaders.Origin)
+      .set('Host', adminHeaders.Host)
+      .send(credentials)
+      .expect(429);
+    await request(http)
+      .post('/api/files/upload')
+      .set(adminHeaders)
+      .attach('file', Buffer.from('example'), {
+        filename: 'example.txt',
+        contentType: 'text/plain',
+      })
+      .expect(400);
+    await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send(bundle.defaults)
+      .expect(200);
+    await request(http)
+      .delete('/api/users/' + imported.id)
+      .set(adminHeaders)
+      .expect(200);
     // 8. Create a non-super-admin user assigned to custom role
     const createUserRes = await request(http)
       .post('/api/users')
@@ -241,6 +394,36 @@ describe('Identity real-PostgreSQL integration', () => {
     const memberCookie2 =
       extractCookies(memberPwRes.headers['set-cookie']) || memberCookie;
     const memberCtx2: string = memberPwRes.body.data.authContext;
+    const memberHeaders = {
+      ...adminHeaders,
+      Cookie: memberCookie2,
+      'X-Auth-Context': memberCtx2,
+    };
+    await request(http)
+      .post('/api/users/import')
+      .set(memberHeaders)
+      .send({ rows: [] })
+      .expect(403);
+    await request(http)
+      .post('/api/dicts/types/unknown/items/import')
+      .set(memberHeaders)
+      .send({ rows: [] })
+      .expect(403);
+    const personal = (
+      await request(http)
+        .get('/api/dashboard/overview')
+        .set('Cookie', memberCookie2)
+        .set('X-Auth-Context', memberCtx2)
+        .expect(200)
+    ).body.data;
+    expect(personal.scope).toBe('personal');
+    expect(personal.roleDistribution).toEqual([]);
+    expect(personal.deviceDistribution).toHaveLength(1);
+    await request(http)
+      .get('/api/settings')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
 
     await request(http)
       .get('/api/users')
@@ -815,6 +998,30 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(201);
     const dictTypeId: string = createdDictType.body.data.id;
+    const itemImportPath = '/api/dicts/types/' + dictTypeId + '/items/import';
+    const batchItems = (
+      await request(http)
+        .post(itemImportPath)
+        .set(adminHeaders)
+        .send({
+          rows: [
+            { label: 'Imported', value: 'imported' },
+            { label: 'Duplicate', value: 'imported' },
+          ],
+        })
+        .expect(201)
+    ).body.data;
+    expect(batchItems.created).toBe(1);
+    expect(batchItems.failed).toBe(1);
+    const item = (
+      await request(http)
+        .get('/api/dicts/types/' + dictTypeId + '/items?keyword=imported')
+        .set(adminHeaders)
+    ).body.data.records[0];
+    await request(http)
+      .delete('/api/dicts/types/' + dictTypeId + '/items/' + item.id)
+      .set(adminHeaders)
+      .expect(200);
 
     const createdDictItem = await request(http)
       .post(`/api/dicts/types/${dictTypeId}/items`)

@@ -27,6 +27,9 @@ HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm st
   - 角色管理：`GET /api/roles/permissions`、`GET/POST /api/roles`、`GET/PATCH/DELETE /api/roles/:id`
   - 在线会话：`GET /api/sessions`、`DELETE /api/sessions/:id`
   - 审计日志：`GET /api/audit-logs`
+- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌。具有 `manage:Setting` 权限的用户通过 `GET/PUT /api/settings` 读取和保存站点、安全与上传策略。部署时先运行迁移。安全分组里的临时密码规则保持只读。
+- **仪表盘**：`GET /api/dashboard/overview?days=7|30` 按 UTC 日期汇总。具有审计读取权限的账号获取全局统计，其他账号仅获取自己的活动与在线设备分布。
+- **批量导入**：`POST /api/users/import` 仅超级管理员可用，`POST /api/dicts/types/:typeId/items/import` 需要 `manage:Dict`。每次 1–500 行。响应列出成功数、失败数及错误行，用户导入在本次响应中返回临时密码。
 - **探针**：`GET /health/live`、`GET /health/ready`
 
 ## Docker 全栈一键部署
@@ -114,7 +117,7 @@ Compose 项目为 `gnester-lite`，镜像为 `postgres:18.6-bookworm`，开发�
 
 `identity → users / sessions / access`，只允许导入各模块明确公开的 `<module>.module.ts`、`<module>.service.ts`、`<module>.types.ts`。叶模块不互相依赖，不反向依赖 identity，类型导入也相同。直接公开文件导入，不引入 `public.ts`。
 
-实体与 Repository 由业务模块拥有。仅 `database/database.config.ts` 可通过检查器中的**精确实体文件清单**登记元数据；当前实体清单为空。业务使用 DI Repository/DataSource，不能导入最终 options 或 CLI 实例。跨模块事务将由 identity 协调，每个参与模块通过显式传入的同一 EntityManager 操作自身实体。
+实体与 Repository 由业务模块拥有。仅 `database/database.config.ts` 可通过检查器中的**精确实体文件清单**登记元数据，系统参数实体也在此登记。业务使用 DI Repository/DataSource，不能导入最终 options 或 CLI 实例。跨模块事务将由 identity 协调，每个参与模块通过显式传入的同一 EntityManager 操作自身实体。
 
 config/common 不依赖业务或数据库装配；logging/health 不读取业务私有数据。根装配可以组合具体模块。集中测试也没有任意访问业务私有文件的豁免。
 

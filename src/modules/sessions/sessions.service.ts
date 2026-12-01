@@ -41,9 +41,9 @@ export class SessionsService {
     const now = input.now ?? new Date();
     const idleMs = input.remember
       ? SESSION_POLICY.rememberIdleMs
-      : SESSION_POLICY.ordinaryIdleMs;
+      : (input.idleMinutes ?? 480) * 60_000;
     const absoluteMs = input.remember
-      ? SESSION_POLICY.rememberAbsoluteMs
+      ? (input.rememberDays ?? 30) * 86400000
       : SESSION_POLICY.ordinaryAbsoluteMs;
     const rawToken = generateOpaqueToken(32);
     const authContext = generateOpaqueToken(18);
@@ -53,7 +53,7 @@ export class SessionsService {
       tokenHash: hashToken(rawToken),
       authContext,
       remember: input.remember,
-      idleExpiresAt: new Date(now.getTime() + idleMs),
+      idleExpiresAt: new Date(now.getTime() + Math.min(idleMs, absoluteMs)),
       absoluteExpiresAt: new Date(now.getTime() + absoluteMs),
       lastActiveAt: now,
       userAgent: input.userAgent.slice(0, 255),
@@ -93,15 +93,16 @@ export class SessionsService {
     now = new Date(),
     manager?: EntityManager,
   ): Promise<void> {
+    // AI modified: keep the idle policy issued with this session when extending its deadline.
+    const issuedIdleMs =
+      session.idleExpiresAt.getTime() - session.lastActiveAt.getTime();
     if (
       now.getTime() - session.lastActiveAt.getTime() <
-      SESSION_POLICY.activityThrottleMs
+      Math.min(issuedIdleMs / 2, SESSION_POLICY.activityThrottleMs)
     ) {
       return;
     }
-    const idleMs = session.remember
-      ? SESSION_POLICY.rememberIdleMs
-      : SESSION_POLICY.ordinaryIdleMs;
+    const idleMs = issuedIdleMs;
     const nextIdle = new Date(
       Math.min(now.getTime() + idleMs, session.absoluteExpiresAt.getTime()),
     );
@@ -112,7 +113,10 @@ export class SessionsService {
       .set({ lastActiveAt: now, idleExpiresAt: nextIdle })
       .where('id = :id', { id: session.id })
       .andWhere('revoked_at IS NULL')
-      .andWhere('absolute_expires_at > :now', { now })
+      .andWhere(
+        'absolute_expires_at > :now AND idle_expires_at > :now AND last_active_at <= :now',
+        { now },
+      )
       .execute();
   }
 
@@ -134,9 +138,23 @@ export class SessionsService {
     const result = await repository
       .createQueryBuilder()
       .update(SessionEntity)
-      .set({ tokenHash: hashToken(rawToken), lastActiveAt: now })
+      .set({
+        tokenHash: hashToken(rawToken),
+        lastActiveAt: now,
+        idleExpiresAt: new Date(
+          Math.min(
+            entity.absoluteExpiresAt.getTime(),
+            now.getTime() +
+              entity.idleExpiresAt.getTime() -
+              entity.lastActiveAt.getTime(),
+          ),
+        ),
+      })
       .where('id = :id', { id: sessionId })
-      .andWhere('revoked_at IS NULL')
+      .andWhere(
+        'revoked_at IS NULL AND absolute_expires_at > :now AND idle_expires_at > :now',
+        { now },
+      )
       .execute();
     if (!result.affected) {
       throw new AppError({

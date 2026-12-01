@@ -1,7 +1,8 @@
+import { importRows, importText, importEnabled } from './batch-import.js';
 import { CompletedWrite } from '../../common/completed-write.entity.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
 import {
   generateTemporaryPassword,
@@ -65,6 +66,9 @@ import type {
   NotificationListQuery,
   NotificationListResult,
 } from '../notifications/notifications.types.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { siteDefaults, securityDefaults } from '../settings/settings.types.js';
+import { ALLOWED_FILE_MIME_TYPES } from '../files/files.types.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import type {
   CreatedSession,
@@ -95,6 +99,7 @@ const TEMP_PASSWORD_TTL_MS = 24 * 60 * 60 * 1000;
 export class IdentityService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
+    @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
@@ -109,6 +114,78 @@ export class IdentityService {
     private readonly logger: PinoLogger,
   ) {}
 
+  async dashboardOverview(principal: AuthenticatedPrincipal, days: 7 | 30) {
+    // AI modified: derive scope from the authenticated principal, including the SQL predicate.
+    const global = this.hasPermission(principal, 'read', 'AuditLog');
+    const activity = await this.audit.activityOverview(
+      days,
+      global ? null : principal.user.id,
+    );
+    const [roleDistribution, devices] = await Promise.all([
+      global ? this.access.roleDistribution() : [],
+      global
+        ? []
+        : this.sessions.listUserSessions(
+            principal.user.id,
+            principal.session.id,
+          ),
+    ]);
+    const counts = new Map<string, number>();
+    for (const session of devices) {
+      const category = /mobile|android|iphone|ipad/i.test(session.userAgent)
+        ? 'mobile'
+        : 'desktop';
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+    }
+    return {
+      scope: global ? 'global' : 'personal',
+      ...activity,
+      roleDistribution,
+      deviceDistribution: Array.from(counts, ([category, count]) => ({
+        category,
+        count,
+      })),
+    };
+  }
+  private settingsDefaults() {
+    return {
+      site: siteDefaults,
+      security: securityDefaults,
+      upload: {
+        maxFileSizeMb: this.files.getMaxFileSizeBytes() / 1048576,
+        allowedMimeTypes: [...ALLOWED_FILE_MIME_TYPES],
+      },
+    };
+  }
+  publicSite() {
+    return this.settings.publicSite();
+  }
+  async systemSettings() {
+    const defaults = this.settingsDefaults();
+    return { settings: await this.settings.read(defaults), defaults };
+  }
+  async saveSettings(input: unknown, principal: AuthenticatedPrincipal) {
+    const defaults = this.settingsDefaults();
+    return this.dataSource.transaction(async (manager) => {
+      const settings = await this.settings.save(
+        input,
+        defaults,
+        principal.user.id,
+        manager,
+      );
+      await this.audit.record(
+        {
+          actorUserId: principal.user.id,
+          actorUsername: principal.user.username,
+          action: 'settings.update',
+          status: 'success',
+          targetType: 'settings',
+        },
+        manager,
+      );
+      return { settings, defaults };
+    });
+  }
   private async recordAudit(input: RecordAuditLogInput): Promise<void> {
     try {
       await this.audit.record(input);
@@ -400,6 +477,17 @@ export class IdentityService {
         message: '用户名或密码错误',
       });
     }
+    const security = await this.settings.security();
+    if (
+      (await this.audit.recentFailedLogins(user.id, now)) >=
+      security.maxLoginFailures
+    ) {
+      throw new AppError({
+        status: 429,
+        code: 'LOGIN_RETRY_LATER',
+        message: '登录失败次数过多，请在 15 分钟后重试',
+      });
+    }
     const matched = await verifyPassword(input.password, user.passwordHash);
     if (!matched) {
       await this.recordAudit({
@@ -476,6 +564,8 @@ export class IdentityService {
     const created = await this.sessions.createSession({
       userId: user.id,
       remember: input.remember,
+      idleMinutes: security.sessionIdleTimeoutMinutes,
+      rememberDays: security.rememberMeDays,
       userAgent: input.userAgent,
       ipAddress: input.ipAddress,
       now,
@@ -531,7 +621,11 @@ export class IdentityService {
     cookieMaxAgeSeconds?: number;
     payload: SessionResponsePayload;
   }> {
-    const policyError = validatePasswordPolicy(input.newPassword);
+    const security = await this.settings.security();
+    const policyError = validatePasswordPolicy(
+      input.newPassword,
+      security.passwordMinLength,
+    );
     if (policyError) {
       throw new AppError({
         status: 400,
@@ -1027,6 +1121,117 @@ export class IdentityService {
     return this.attachRoleAndDepartment(user, roleMap, deptMap);
   }
 
+  async importUsers(body: unknown, actor: AuthenticatedPrincipal) {
+    // AI modified: valid rows and their audit summary commit together; row conflicts use savepoints.
+    return this.dataSource.transaction(async (manager) => {
+      const report = await importRows(body, 'username', async (row) => {
+        const username = importText(row, 'username', 64);
+        const displayName = importText(row, 'displayName', 64);
+        const roleCode = importText(row, 'roleCode', 64);
+        const departmentCode = importText(row, 'departmentCode', 64, false);
+        const email = importText(row, 'email', 254, false);
+        if (
+          !/^[\p{L}\p{N}_.@-]+$/u.test(username) ||
+          (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        )
+          throw new AppError({
+            status: 400,
+            code: 'VALIDATION_FAILED',
+            message: '用户名或邮箱格式无效',
+          });
+        const roleId = await this.access.idForCode(roleCode, manager);
+        const departmentId = departmentCode
+          ? await this.departments.idForCode(departmentCode, manager)
+          : null;
+        if (!roleId || (departmentCode && !departmentId))
+          throw new AppError({
+            status: 400,
+            code: 'INVALID_REFERENCE',
+            message: !roleId ? '角色编码不存在' : '部门编码不存在',
+          });
+        const issued = await this.createAdminUser(
+          {
+            username,
+            displayName,
+            roleId,
+            departmentId,
+            email: email || null,
+            enabled: importEnabled(row),
+          },
+          undefined,
+          manager,
+        );
+        // AI modified: temporary passwords are returned once to the creating admin, never copied into audit records.
+        return {
+          username,
+          temporaryPassword: issued.temporaryPassword,
+          tempPasswordExpiresAt: issued.user.tempPasswordExpiresAt!,
+        };
+      });
+      await this.audit.record(
+        {
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          action: 'users.batch_import',
+          status: 'success',
+          targetType: 'user',
+          detail: { created: report.created, failed: report.failed },
+        },
+        manager,
+      );
+      return report;
+    });
+  }
+  async importDictItems(
+    typeId: string,
+    body: unknown,
+    actor: AuthenticatedPrincipal,
+  ) {
+    // AI modified: valid rows and their audit summary commit together; row conflicts use savepoints.
+    return this.dataSource.transaction(async (manager) => {
+      const report = await importRows(body, 'value', async (row) => {
+        const sortOrder = row.sortOrder ?? 0;
+        if (
+          typeof sortOrder !== 'number' ||
+          !Number.isInteger(sortOrder) ||
+          Math.abs(sortOrder) > 9999
+        )
+          throw new AppError({
+            status: 400,
+            code: 'VALIDATION_FAILED',
+            message: '排序须在 -9999 到 9999 之间',
+            fieldErrors: { sortOrder: '排序无效' },
+          });
+        await manager.transaction((rowManager) =>
+          this.dicts.createItem(
+            {
+              dictTypeId: typeId,
+              value: importText(row, 'value', 64),
+              label: importText(row, 'label', 64),
+              description: importText(row, 'remark', 255, false),
+              sortOrder,
+              color: 'default',
+              enabled: importEnabled(row),
+            },
+            rowManager,
+          ),
+        );
+      });
+      await this.audit.record(
+        {
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          action: 'dicts.batch_import',
+          status: 'success',
+          targetType: 'dict_type',
+          targetId: typeId,
+          detail: { created: report.created, failed: report.failed },
+        },
+        manager,
+      );
+      return report;
+    });
+  }
   async createAdminUser(
     input: {
       username: string;
@@ -1037,61 +1242,62 @@ export class IdentityService {
       enabled: boolean;
     },
     actor?: AuthenticatedPrincipal,
+    batchManager?: EntityManager,
   ): Promise<CreateAdminUserResult> {
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await hashPassword(temporaryPassword);
     const expiresAt = new Date(Date.now() + TEMP_PASSWORD_TTL_MS);
 
-    const { user, role, department } = await this.dataSource.transaction(
-      async (manager) => {
-        const lockedRole = await this.access.findByIdForUpdate(
-          input.roleId,
+    const { user, role, department } = await (
+      batchManager ?? this.dataSource.manager
+    ).transaction(async (manager) => {
+      const lockedRole = await this.access.findByIdForUpdate(
+        input.roleId,
+        manager,
+      );
+      if (!lockedRole) {
+        throw new AppError({
+          status: 400,
+          code: 'ROLE_NOT_FOUND',
+          message: '所选角色不存在',
+          fieldErrors: { roleId: '所选角色不存在' },
+        });
+      }
+      let resolvedDepartment: DepartmentRecord | null = null;
+      if (input.departmentId) {
+        resolvedDepartment = await this.departments.findById(
+          input.departmentId,
           manager,
         );
-        if (!lockedRole) {
+        if (!resolvedDepartment) {
           throw new AppError({
             status: 400,
-            code: 'ROLE_NOT_FOUND',
-            message: '所选角色不存在',
-            fieldErrors: { roleId: '所选角色不存在' },
+            code: 'DEPARTMENT_NOT_FOUND',
+            message: '所选部门不存在',
+            fieldErrors: { departmentId: '所选部门不存在' },
           });
         }
-        let resolvedDepartment: DepartmentRecord | null = null;
-        if (input.departmentId) {
-          resolvedDepartment = await this.departments.findById(
-            input.departmentId,
-            manager,
-          );
-          if (!resolvedDepartment) {
-            throw new AppError({
-              status: 400,
-              code: 'DEPARTMENT_NOT_FOUND',
-              message: '所选部门不存在',
-              fieldErrors: { departmentId: '所选部门不存在' },
-            });
-          }
-        }
-        const created = await this.users.createUser(
-          {
-            username: input.username,
-            displayName: input.displayName,
-            email: input.email,
-            roleId: lockedRole.id,
-            departmentId: resolvedDepartment?.id ?? null,
-            enabled: input.enabled,
-            passwordHash,
-            mustChangePassword: true,
-            tempPasswordExpiresAt: expiresAt,
-          },
-          manager,
-        );
-        return {
-          user: created,
-          role: lockedRole,
-          department: resolvedDepartment,
-        };
-      },
-    );
+      }
+      const created = await this.users.createUser(
+        {
+          username: input.username,
+          displayName: input.displayName,
+          email: input.email,
+          roleId: lockedRole.id,
+          departmentId: resolvedDepartment?.id ?? null,
+          enabled: input.enabled,
+          passwordHash,
+          mustChangePassword: true,
+          tempPasswordExpiresAt: expiresAt,
+        },
+        manager,
+      );
+      return {
+        user: created,
+        role: lockedRole,
+        department: resolvedDepartment,
+      };
+    });
 
     const roleMap = new Map([[role.id, role]]);
     const deptMap = department
@@ -1567,6 +1773,22 @@ export class IdentityService {
     },
     principal: AuthenticatedPrincipal,
   ): Promise<StoredFileDto> {
+    const policy = await this.settings.readGroup(
+      'upload',
+      this.settingsDefaults().upload,
+    );
+    if (!policy.allowedMimeTypes.includes(input.mimeType.toLowerCase()))
+      throw new AppError({
+        status: 400,
+        code: 'FILE_TYPE_NOT_ALLOWED',
+        message: '系统设置不允许此文件类型',
+      });
+    if (input.buffer.length > policy.maxFileSizeMb * 1048576)
+      throw new AppError({
+        status: 413,
+        code: 'FILE_TOO_LARGE',
+        message: '文件超过系统设置的上传上限',
+      });
     return this.files.uploadFile({
       operationId: input.operationId,
       originalName: input.originalName,

@@ -1,5 +1,8 @@
 export const AUDIT_ACTIONS = [
   'auth.login',
+  'settings.update',
+  'users.batch_import',
+  'dicts.batch_import',
   'auth.logout',
   'auth.password_changed',
   'auth.profile_updated',

@@ -24,10 +24,13 @@ const COMMON_WEAK_PASSWORDS = new Set([
 ]);
 
 // AI modified: enforce Q89 B password policy (8-64 Unicode chars, letter + digit, common weak list, no silent truncation).
-export function validatePasswordPolicy(password: string): string | null {
+export function validatePasswordPolicy(
+  password: string,
+  minimumLength = 8,
+): string | null {
   const length = [...password].length;
-  if (length < 8 || length > 64) {
-    return '密码长度须为 8 至 64 个字符';
+  if (length < minimumLength || length > 64) {
+    return `密码长度须为 ${minimumLength} 至 64 个字符`;
   }
   if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
     return '密码必须同时包含字母和数字';

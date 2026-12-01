@@ -23,6 +23,7 @@ export const APP_SUBJECTS = [
   'Announcement',
   'File',
   'Department',
+  'Setting',
 ] as const;
 
 export type AppSubject = (typeof APP_SUBJECTS)[number];
@@ -75,6 +76,13 @@ export const PERMISSION_CATALOG: readonly PermissionCatalogItem[] = [
     action: 'manage',
     subject: 'Announcement',
     label: '管理站内公告',
+    group: '系统运维',
+  },
+  {
+    key: 'manage:Setting',
+    action: 'manage',
+    subject: 'Setting',
+    label: '管理系统参数',
     group: '系统运维',
   },
   {

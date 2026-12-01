@@ -1,6 +1,7 @@
+import { registerImportBodyLimit } from './common/import-body-limit.js';
 import { setupSwagger } from './openapi/swagger.js';
 import { NestFactory } from '@nestjs/core';
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { pino } from 'pino';
 import { AppModule } from './app.module.js';
 import {
@@ -10,7 +11,7 @@ import {
 import { LoggingRuntime, loggingOptions } from './logging/logging.js';
 import { registerRequestLogging } from './logging/request-logging.middleware.js';
 
-let app: INestApplication | undefined;
+let app: NestExpressApplication | undefined;
 let logging: LoggingRuntime | undefined;
 let isStopping = false;
 let shutdownExitCode = 0;
@@ -81,11 +82,15 @@ try {
     );
     void stop(1, 'unhandledRejection');
   });
-  app = await NestFactory.create(AppModule.register(configuration, logging), {
-    logger: logging.logger,
-    abortOnError: false,
-  });
+  app = await NestFactory.create<NestExpressApplication>(
+    AppModule.register(configuration, logging),
+    {
+      logger: logging.logger,
+      abortOnError: false,
+    },
+  );
   registerRequestLogging(app);
+  registerImportBodyLimit(app);
   setupSwagger(app, configuration.mode);
   process.once('SIGTERM', () => {
     void stop(0, 'SIGTERM');
