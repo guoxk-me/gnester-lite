@@ -1,8 +1,21 @@
 # Gnester Lite
 
-基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 [Gvueter Lite](../gvueter-lite) 前端组成完整的 Admin 全栈模板。
+基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 [Gvueter Lite](https://github.com/guoxk-me/gvueter-lite) 前端组成完整的 Admin 全栈模板。
 
 技术栈：NestJS 12、原生 ESM、Express、TypeORM、PostgreSQL 18、严格 TypeScript、Vitest、Oxlint、Prettier。已内置完整的 Cookie 会话鉴权、同源 CSRF、`X-Auth-Context` 一致性校验、首次强制改密、RBAC 用户/角色管理、个人/全局在线会话管理及操作审计日志。
+
+## v1.0 导航
+
+[生产部署与备份](docs/deployment.md) · [OpenAPI 快照](openapi.json) · [前端二开手册](https://github.com/guoxk-me/gvueter-lite/blob/main/docs/guides/getting-started.md) · [Mock 演示](https://gvueter-lite-mock.vercel.app/) · [版本记录](CHANGELOG.md) · [MIT 协议](LICENSE)
+
+```mermaid
+flowchart LR
+    Browser[浏览器] --> Edge[Caddy 或 Nginx · HTTPS]
+    Edge --> Web[Vue 静态页面]
+    Edge --> API[NestJS 同源 API]
+    API --> DB[(PostgreSQL)]
+    API --> Files[本地卷或 S3]
+```
 
 ## 本地运行
 

@@ -11,7 +11,7 @@ import {
 export function createOpenApiDocument(app: INestApplication) {
   const metadata = new DocumentBuilder()
     .setTitle('Gnester Lite API')
-    .setVersion('0.1.0')
+    .setVersion('1.0.0')
     .addCookieAuth(
       SESSION_COOKIE_NAME,
       { type: 'apiKey', in: 'cookie' },
