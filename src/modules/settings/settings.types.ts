@@ -5,6 +5,8 @@ export const siteDefaults = {
   siteDescription: '',
   logoUrl: '',
   footerText: '',
+  watermarkEnabled: false,
+  watermarkText: '',
 };
 export const securityDefaults = {
   sessionIdleTimeoutMinutes: 480,
@@ -51,7 +53,12 @@ function integer(input: unknown, min: number, max: number, field: string) {
   return input;
 }
 function label(input: unknown, max: number, field: string) {
+  // AI modified: validate the original single-line label before trimming or storing it in jsonb.
   if (typeof input !== 'string' || input.trim().length > max) invalid(field);
+  for (const character of input) {
+    const code = character.charCodeAt(0);
+    if (code < 32 || code === 127) invalid(field);
+  }
   return input.trim();
 }
 export function validateSettings(
@@ -95,6 +102,18 @@ export function validateSettings(
     /[\\\s]/.test(logoUrl)
   )
     invalid('logoUrl');
+  const watermarkEnabled =
+    site.watermarkEnabled === undefined
+      ? defaults.site.watermarkEnabled
+      : site.watermarkEnabled;
+  if (typeof watermarkEnabled !== 'boolean') invalid('watermarkEnabled');
+  const watermarkText = label(
+    site.watermarkText === undefined
+      ? defaults.site.watermarkText
+      : site.watermarkText,
+    64,
+    'watermarkText',
+  );
   const maxFileSizeMb = upload.maxFileSizeMb;
   if (
     typeof maxFileSizeMb !== 'number' ||
@@ -117,6 +136,8 @@ export function validateSettings(
   return {
     site: {
       siteName,
+      watermarkEnabled,
+      watermarkText,
       siteEdition: label(site.siteEdition, 24, 'siteEdition'),
       siteDescription: label(site.siteDescription, 240, 'siteDescription'),
       logoUrl,

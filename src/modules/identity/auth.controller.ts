@@ -1,5 +1,7 @@
 import { ApiData } from '../../openapi/admin-response.js';
 import {
+  VerifyPasswordDto,
+  VerifiedPasswordDto,
   ChangePasswordDto,
   OwnSessionDto,
   UpdateProfileDto,
@@ -45,6 +47,7 @@ import { readOperationId } from '../../common/complete-write.js';
 import { AppError } from '../../common/app-error.js';
 import {
   AllowMustChangePassword,
+  SkipSessionActivity,
   Public,
 } from '../../common/auth-decorators.js';
 import {
@@ -151,6 +154,29 @@ export class AuthController {
       }),
     );
     return { data: payload };
+  }
+
+  @Post('verify-password')
+  @HttpCode(200)
+  @SkipSessionActivity()
+  @ApiBody({ type: VerifyPasswordDto })
+  @ApiData(VerifiedPasswordDto)
+  @ApiBadRequestResponse({ type: AppErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: AppErrorResponseDto })
+  @ApiForbiddenResponse({ type: AppErrorResponseDto })
+  @ApiConflictResponse({ type: AppErrorResponseDto })
+  async verifyPassword(
+    @Body('password') password: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return {
+      data: await this.auth.verifyOwnPassword(
+        request.principal!,
+        password,
+        request.ip ?? '',
+        request.get('user-agent') ?? '',
+      ),
+    };
   }
 
   @AllowMustChangePassword()

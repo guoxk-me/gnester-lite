@@ -23,7 +23,8 @@ export function createWriteRateLimiter(configuration: RateLimitConfiguration): {
     )
       return next();
     const group =
-      request.method === 'POST' && path === '/api/auth/login'
+      request.method === 'POST' &&
+      (path === '/api/auth/login' || path === '/api/auth/verify-password')
         ? 'loginMax'
         : request.method === 'POST' && path === '/api/files/upload'
           ? 'uploadMax'

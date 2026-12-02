@@ -68,7 +68,8 @@ export function createOpenApiDocument(app: INestApplication) {
       const operation = routes[method];
       if (operation) {
         const name =
-          method === 'post' && path === '/api/auth/login'
+          method === 'post' &&
+          ['/api/auth/login', '/api/auth/verify-password'].includes(path)
             ? 'LoginRateLimited'
             : 'WriteRateLimited';
         operation.responses['429'] = { $ref: '#/components/responses/' + name };

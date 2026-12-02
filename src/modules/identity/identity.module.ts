@@ -19,6 +19,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SecurityController } from './security.controller.js';
+import { SystemMonitorController } from './system-monitor.controller.js';
 import { DashboardController } from './dashboard.controller.js';
 import { SettingsController } from './settings.controller.js';
 import { UsersModule } from '../users/users.module.js';
@@ -50,6 +51,7 @@ import { UsersController } from './users.controller.js';
     AuthController,
     SettingsController,
     DashboardController,
+    SystemMonitorController,
     SecurityController,
     UsersController,
     RolesController,

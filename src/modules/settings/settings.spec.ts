@@ -12,7 +12,45 @@ const defaults = {
 describe('system policy boundaries', () => {
   it('accepts installation defaults including a fractional storage limit', () =>
     expect(validateSettings(defaults, defaults)).toEqual(defaults));
+  it('trims the optional label and defaults legacy watermark fields', () => {
+    const { watermarkText, watermarkEnabled, ...legacySite } = siteDefaults;
+    expect(
+      validateSettings({ ...defaults, site: legacySite }, defaults).site,
+    ).toMatchObject({ watermarkText, watermarkEnabled });
+    expect(
+      validateSettings(
+        {
+          ...defaults,
+          site: {
+            ...legacySite,
+            watermarkText: '  Team  ',
+            watermarkEnabled: true,
+          },
+        },
+        defaults,
+      ).site,
+    ).toMatchObject({ watermarkText: 'Team', watermarkEnabled: true });
+  });
   it.each([
+    ['watermarkText', 'Internal\u0000Corp'],
+    ['siteName', 'App\nLine2'],
+    ['siteEdition', '\tLite'],
+    ['footerText', 'end\u007f'],
+  ])('rejects control characters in %s', (field, label) => {
+    expect(() =>
+      validateSettings(
+        { ...defaults, site: { ...siteDefaults, [field]: label } },
+        defaults,
+      ),
+    ).toThrow(
+      expect.objectContaining({ code: 'VALIDATION_FAILED', status: 400 }),
+    );
+  });
+  it.each([
+    { site: { ...siteDefaults, watermarkEnabled: 'true' } },
+    { site: { ...siteDefaults, watermarkEnabled: null } },
+    { site: { ...siteDefaults, watermarkText: null } },
+    { site: { ...siteDefaults, watermarkText: 'x'.repeat(65) } },
     { security: { ...securityDefaults, passwordMinLength: 7 } },
     {
       security: {

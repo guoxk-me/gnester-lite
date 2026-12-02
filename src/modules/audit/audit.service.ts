@@ -34,6 +34,16 @@ export class AuditService {
     @InjectPinoLogger(AuditService.name) private readonly logger: PinoLogger,
   ) {}
 
+  async monitorLogCount(manager: EntityManager): Promise<number> {
+    // AI modified: PostgreSQL statistics avoid a full audit-table scan on large installations.
+    const [row] = await manager.query<{ count: number }[]>(
+      `SELECT CASE WHEN reltuples >= 10000 THEN round(reltuples::double precision)
+               ELSE (SELECT count(*) FROM audit_logs)::double precision END AS count
+         FROM pg_class WHERE oid = 'audit_logs'::regclass`,
+    );
+    return row!.count;
+  }
+
   private repo(manager?: EntityManager): Repository<AuditLogEntity> {
     return (manager ?? this.dataSource.manager).getRepository(AuditLogEntity);
   }
@@ -67,8 +77,22 @@ export class AuditService {
       userAgent: (input.userAgent ?? '').slice(0, 255),
       detail: input.detail ?? {},
     });
-    const saved = await repository.save(entity);
-    return toAuditLogRecord(saved);
+    // AI modified: order failures and resets by the database clock after acquiring the account lock.
+    // PostgreSQL's default now() dates concurrent attempts at transaction start, before the wait.
+    const inserted = await repository
+      .createQueryBuilder()
+      .insert()
+      .values({
+        ...entity,
+        detail: () => ':auditDetail',
+        createdAt: () => 'clock_timestamp()',
+      })
+      .setParameter('auditDetail', entity.detail)
+      .returning(['id', 'createdAt'])
+      .execute();
+    return toAuditLogRecord(
+      repository.merge(entity, inserted.generatedMaps[0]!),
+    );
   }
 
   async activityOverview(days: number, actorId: string | null) {
@@ -106,10 +130,10 @@ export class AuditService {
   }
   // AI modified: login and the security panel share the same rolling window and reset events.
   private readonly activeFailures = `SELECT f.* FROM audit_logs f
-    WHERE f.actor_user_id IS NOT NULL AND f.action='auth.login' AND f.status='failure'
+    WHERE f.actor_user_id IS NOT NULL AND f.action IN ('auth.login','auth.unlock_screen') AND f.status='failure'
       AND f.detail->>'reason'='INVALID_CREDENTIALS' AND f.created_at > $1::timestamptz
       AND NOT EXISTS (SELECT 1 FROM audit_logs r WHERE r.status='success' AND r.created_at >= f.created_at
-        AND ((r.action='auth.login' AND r.actor_user_id=f.actor_user_id)
+        AND ((r.action IN ('auth.login','auth.unlock_screen') AND r.actor_user_id=f.actor_user_id)
         OR (r.action='admin.login_unlocked' AND r.target_id=f.actor_user_id::text)))`;
 
   async loginSecurityOverview(
@@ -141,7 +165,7 @@ export class AuditService {
       { failedAttempts: number; sourceIps: number }[]
     >(
       `SELECT count(*)::int AS "failedAttempts",count(DISTINCT nullif(ip_address,''))::int AS "sourceIps" FROM audit_logs
-       WHERE action='auth.login' AND status='failure' AND created_at >= $1 AND ($2::uuid[] IS NULL OR actor_user_id=ANY($2))`,
+       WHERE action IN ('auth.login','auth.unlock_screen') AND status='failure' AND created_at >= $1 AND ($2::uuid[] IS NULL OR actor_user_id=ANY($2))`,
       [new Date(now.getTime() - 86400000), actorIds ?? null],
     );
     return {
@@ -153,8 +177,12 @@ export class AuditService {
     };
   }
 
-  async recentFailedLogins(userId: string, now: Date): Promise<number> {
-    const rows = await this.dataSource.query<{ count: number }[]>(
+  async recentFailedLogins(
+    userId: string,
+    now: Date,
+    manager: EntityManager,
+  ): Promise<number> {
+    const rows = await manager.query<{ count: number }[]>(
       `SELECT count(*)::int AS count FROM (${this.activeFailures} AND f.actor_user_id=$2) failures`,
       [new Date(now.getTime() - 15 * 60_000), userId],
     );
@@ -185,6 +213,8 @@ export class AuditService {
         { pattern },
       );
     }
+    if (query.actions)
+      qb.andWhere('log.action IN (:...actions)', { actions: query.actions });
     if (query.action?.trim()) {
       qb.andWhere('log.action = :action', { action: query.action.trim() });
     }

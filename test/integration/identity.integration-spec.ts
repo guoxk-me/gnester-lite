@@ -175,9 +175,137 @@ describe('Identity real-PostgreSQL integration', () => {
       Host: '127.0.0.1:3000',
       Origin: 'http://127.0.0.1:3000',
     };
+    // AI modified: the old idle deadline is close enough to matter; absolute expiry always wins.
+    const oldIdleDeadline = Date.now() + 20_000;
+    const absoluteDeadline = Date.now() + 300_000;
+    await application!
+      .get(DataSource)
+      .query(
+        "UPDATE sessions SET last_active_at = now() - interval '10 minutes', idle_expires_at = $2, absolute_expires_at = $3 WHERE auth_context = $1",
+        [
+          rotatedAuthContext,
+          new Date(oldIdleDeadline),
+          new Date(absoluteDeadline),
+        ],
+      );
+    const rejectedPassword = await request(http)
+      .post('/api/auth/verify-password')
+      .set(adminHeaders)
+      .send({ password: 'WrongPassword' })
+      .expect(401);
+    expect(rejectedPassword.body.code).toBe('INVALID_CREDENTIALS');
+    await request(http)
+      .post('/api/auth/verify-password')
+      .set(adminHeaders)
+      .set('X-Auth-Context', 'stale-workspace-context')
+      .send({ password: 'AdminPassword123' })
+      .expect(409);
+    const sessionSnapshot = async () =>
+      (
+        await request(http)
+          .get('/api/auth/session')
+          .set(adminHeaders)
+          .expect(200)
+      ).body.data;
+    await request(http)
+      .get('/api/security/login-overview')
+      .set(adminHeaders)
+      .expect(200);
+    expect((await sessionSnapshot()).expiresAt).toBe(oldIdleDeadline);
+    const verification = await request(http)
+      .post('/api/auth/verify-password')
+      .set(adminHeaders)
+      .send({ password: 'AdminPassword123' })
+      .expect(200);
+    expect(verification.body.data).toEqual({ verified: true });
+    expect(verification.headers['set-cookie']).toBeUndefined();
+    expect(await sessionSnapshot()).toMatchObject({
+      authContext: rotatedAuthContext,
+      expiresAt: absoluteDeadline,
+    });
+    const unlockFailures = await request(http)
+      .get('/api/audit-logs?action=auth.unlock_screen&status=failure')
+      .set(adminHeaders)
+      .expect(200);
+    expect(unlockFailures.body.data.records).toHaveLength(1);
+    expect(unlockFailures.body.data.records[0].actorUserId).toBe(adminUserId);
+    expect(JSON.stringify(unlockFailures.body)).not.toContain('WrongPassword');
+    const snapshots = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        request(http).get('/api/system/monitor').set(adminHeaders).expect(200),
+      ),
+    );
+    const snapshot = snapshots[0]!.body.data;
+    expect(snapshots.map((response) => response.body.data)).toEqual(
+      Array(4).fill(snapshot),
+    );
+    expect(
+      (
+        await request(http)
+          .get('/api/system/monitor')
+          .set(adminHeaders)
+          .expect(200)
+      ).body.data,
+    ).toEqual(snapshot);
+    expect(Date.parse(snapshot.capturedAt)).toBeGreaterThan(0);
+    expect(snapshot.runtime).toMatchObject({
+      nodeVersion: process.version,
+      arch: process.arch,
+      pid: process.pid,
+      platform: process.platform,
+    });
+    expect(snapshot.runtime.uptimeSeconds).toBeGreaterThanOrEqual(0);
+    expect(snapshot.memory.heapUsedBytes).toBeGreaterThan(0);
+    expect(snapshot.memory.heapTotalBytes).toBeGreaterThanOrEqual(
+      snapshot.memory.heapUsedBytes,
+    );
+    expect(snapshot.memory.systemTotalBytes).toBeGreaterThanOrEqual(
+      snapshot.memory.systemFreeBytes,
+    );
+    expect(snapshot.memory.rssBytes).toBeGreaterThan(0);
+    expect(snapshot.cpu.cores).toBeGreaterThan(0);
+    expect(snapshot.cpu.loadAverage).toHaveLength(3);
+    expect(snapshot.database).toMatchObject({
+      status: 'up',
+      version: expect.any(String),
+      tables: {
+        users: 1,
+        roles: expect.any(Number),
+        activeSessions: 1,
+        auditLogs: expect.any(Number),
+        storedFiles: 0,
+        departments: expect.any(Number),
+      },
+    });
+    expect(snapshot.database.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(snapshot.database.databaseSizeBytes).toBeGreaterThan(0);
+    expect(snapshot.database.activeConnections).toBeGreaterThan(0);
+    expect(snapshot.storage).toEqual({
+      driver: 'local',
+      maxFileSizeMb: configuration.storage.maxFileSizeBytes / 1048576,
+    });
+
     const bundle = (
       await request(http).get('/api/settings').set(adminHeaders).expect(200)
     ).body.data;
+    const invalidLabel = await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send({
+        ...bundle.settings,
+        site: { ...bundle.settings.site, watermarkText: 'Internal\u0000Corp' },
+      })
+      .expect(400);
+    expect(invalidLabel.body.code).toBe('VALIDATION_FAILED');
+    const legacyBrand = {
+      siteName: bundle.settings.site.siteName,
+      siteEdition: bundle.settings.site.siteEdition,
+      siteDescription: '',
+      logoUrl: '',
+      footerText: '',
+    };
+    expect(bundle.settings.site).toEqual(legacyBrand);
+    expect(bundle.defaults.site).toEqual(legacyBrand);
     expect(bundle.settings.security.passwordMinLength).toBe(8);
     await request(http)
       .put('/api/settings')
@@ -190,18 +318,76 @@ describe('Identity real-PostgreSQL integration', () => {
         },
       })
       .expect(400);
-    await request(http)
+    const extendedSave = await request(http)
+      .put('/api/settings?include=watermark')
+      .set(adminHeaders)
+      .send({
+        ...bundle.settings,
+        site: {
+          ...bundle.settings.site,
+          siteName: 'Operations',
+          watermarkEnabled: true,
+          watermarkText: '  Internal  ',
+        },
+      })
+      .expect(200);
+    expect(extendedSave.body.data.settings.site.watermarkEnabled).toBe(true);
+    expect(extendedSave.body.data.defaults.site.watermarkEnabled).toBe(false);
+    const publicSite = (
+      await request(http)
+        .get('/api/settings/public?include=watermark')
+        .expect(200)
+    ).body.data;
+    expect(publicSite).toMatchObject({
+      siteName: 'Operations',
+      watermarkEnabled: true,
+      watermarkText: 'Internal',
+    });
+    // A full settings form from an older frontend omits both optional fields.
+    expect(
+      (await request(http).get('/api/settings/public').expect(200)).body.data,
+    ).toEqual({
+      ...legacyBrand,
+      siteName: 'Operations',
+      upload: bundle.settings.upload,
+    });
+    const legacySave = await request(http)
       .put('/api/settings')
       .set(adminHeaders)
       .send({
         ...bundle.settings,
-        site: { ...bundle.settings.site, siteName: 'Operations' },
+        site: { ...legacyBrand, siteName: 'Operations' },
       })
       .expect(200);
-    const publicSite = (
-      await request(http).get('/api/settings/public').expect(200)
+    expect(legacySave.body.data.settings.site).toEqual({
+      ...legacyBrand,
+      siteName: 'Operations',
+    });
+    expect(legacySave.body.data.defaults.site).toEqual(legacyBrand);
+    const current = await request(http)
+      .get('/api/settings?include=watermark')
+      .set(adminHeaders)
+      .expect(200);
+    expect(current.body.data.settings.site).toMatchObject({
+      watermarkEnabled: true,
+      watermarkText: 'Internal',
+    });
+    // Simulate a persisted site record created before the watermark policy existed.
+    await application!
+      .get(DataSource)
+      .query(
+        "UPDATE system_settings SET value_json = value_json - 'watermarkEnabled' - 'watermarkText' WHERE key = 'site'",
+      );
+    const previousSite = (
+      await request(http)
+        .get('/api/settings/public?include=watermark')
+        .expect(200)
     ).body.data;
-    expect(publicSite.siteName).toBe('Operations');
+    expect(previousSite).toMatchObject({
+      siteName: 'Operations',
+      watermarkEnabled: false,
+      watermarkText: '',
+    });
     expect(publicSite.security).toBeUndefined();
     expect(publicSite.upload).toEqual(bundle.settings.upload);
     const overview = (
@@ -424,6 +610,119 @@ describe('Identity real-PostgreSQL integration', () => {
       Cookie: memberCookie2,
       'X-Auth-Context': memberCtx2,
     };
+    await request(http)
+      .get('/api/system/monitor')
+      .set(memberHeaders)
+      .expect(403);
+    // AI modified: assert the shared account window, concurrent threshold and session-specific revocation.
+    await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send({
+        ...bundle.defaults,
+        security: { ...bundle.defaults.security, maxLoginFailures: 2 },
+      })
+      .expect(200);
+    const memberLogin = (password: string) =>
+      request(http)
+        .post('/api/auth/login')
+        .set('Origin', adminHeaders.Origin)
+        .set('Host', adminHeaders.Host)
+        .send({ username: 'member.one', password });
+    const secondSession = await memberLogin('MemberPassword123').expect(200);
+    const secondHeaders = {
+      ...memberHeaders,
+      Cookie: extractCookies(secondSession.headers['set-cookie']),
+      'X-Auth-Context': secondSession.body.data.authContext,
+    };
+    const verifyMember = (password: string) =>
+      request(http)
+        .post('/api/auth/verify-password')
+        .set(secondHeaders)
+        .send({ password });
+    const adminUnlock = () =>
+      request(http)
+        .post('/api/security/login-locks/' + memberId + '/unlock')
+        .set(adminHeaders)
+        .expect(201);
+    await memberLogin('wrong').expect(401);
+    await memberLogin('wrong').expect(401);
+    expect(
+      (await verifyMember('MemberPassword123').expect(429)).body.code,
+    ).toBe('LOGIN_RETRY_LATER');
+    await adminUnlock();
+    await memberLogin('wrong').expect(401);
+    await verifyMember('MemberPassword123').expect(200);
+    const attempts = await Promise.all([
+      verifyMember('wrong'),
+      verifyMember('wrong'),
+    ]);
+    expect(attempts.map((attempt) => attempt.status).sort()).toEqual([
+      401, 429,
+    ]);
+    expect(
+      (
+        await request(http)
+          .get('/api/security/login-overview')
+          .set(adminHeaders)
+      ).body.data.accounts,
+    ).toContainEqual(
+      expect.objectContaining({
+        userId: memberId,
+        locked: true,
+        failedCount: 2,
+      }),
+    );
+    const failures = await request(http)
+      .get(
+        '/api/security/failed-logins?keyword=member.one&reason=INVALID_CREDENTIALS',
+      )
+      .set(adminHeaders)
+      .expect(200);
+    expect(
+      failures.body.data.records.filter(
+        (log: { action: string }) => log.action === 'auth.unlock_screen',
+      ),
+    ).toHaveLength(2);
+    expect(
+      (
+        await request(http)
+          .get('/api/auth/session')
+          .set(secondHeaders)
+          .expect(200)
+      ).body.data,
+    ).toBeNull();
+    expect(
+      (
+        await request(http)
+          .get('/api/auth/session')
+          .set(memberHeaders)
+          .expect(200)
+      ).body.data.authContext,
+    ).toBe(memberCtx2);
+    await memberLogin('MemberPassword123').expect(429);
+    await adminUnlock();
+    await request(http)
+      .put('/api/settings')
+      .set(adminHeaders)
+      .send(bundle.defaults)
+      .expect(200);
+    // Keep the session row intact to exercise the guard's enabled-account check independently of revocation.
+    const database = application!.get(DataSource);
+    await database.query('UPDATE users SET enabled = false WHERE id = $1', [
+      memberId,
+    ]);
+    try {
+      await request(http)
+        .post('/api/auth/verify-password')
+        .set(memberHeaders)
+        .send({ password: 'MemberPassword123' })
+        .expect(401);
+    } finally {
+      await database.query('UPDATE users SET enabled = true WHERE id = $1', [
+        memberId,
+      ]);
+    }
     await request(http)
       .post('/api/security/login-locks/' + memberId + '/unlock')
       .set(memberHeaders)

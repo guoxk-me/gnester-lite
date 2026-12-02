@@ -1,7 +1,7 @@
 import { CompletedWrite } from '../../common/completed-write.entity.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
 import {
   hashPassword,
@@ -11,7 +11,10 @@ import {
 import { AccessService } from '../access/access.service.js';
 import type { AppAbility, RoleRecord } from '../access/access.types.js';
 import { AuditService } from '../audit/audit.service.js';
-import type { AuditLogListResult } from '../audit/audit.types.js';
+import type {
+  AuditLogListResult,
+  RecordAuditLogInput,
+} from '../audit/audit.types.js';
 import { DepartmentsService } from '../departments/departments.service.js';
 import { FilesService } from '../files/files.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -25,6 +28,7 @@ import { UsersService } from '../users/users.service.js';
 import type {
   UpdateSelfProfileInput,
   UserRecord,
+  UserAuthRecord,
 } from '../users/users.types.js';
 import type {
   AuthenticatedPrincipal,
@@ -154,6 +158,132 @@ export class AuthSessionService {
     return this.access.hasPermission(principal.role, action, subject);
   }
 
+  // AI modified: login and screen unlock hold the same account row lock through the audit write.
+  private async checkAccountPassword(
+    user: UserAuthRecord,
+    password: string,
+    attempt: Pick<RecordAuditLogInput, 'ipAddress' | 'userAgent'> & {
+      action: 'auth.login' | 'auth.unlock_screen';
+      targetId: string;
+    },
+    maxFailures: number,
+    manager: EntityManager,
+  ): Promise<AppError | undefined> {
+    const failures = await this.audit.recentFailedLogins(
+      user.id,
+      new Date(),
+      manager,
+    );
+    const isLocked = failures >= maxFailures;
+    if (!isLocked && (await verifyPassword(password, user.passwordHash)))
+      return;
+    if (!isLocked || attempt.action === 'auth.unlock_screen') {
+      await this.audit.record(
+        {
+          ...attempt,
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorDisplayName: user.displayName,
+          targetType: 'session',
+          targetLabel: user.username,
+          status: 'failure',
+          detail: {
+            reason: isLocked ? 'LOGIN_RETRY_LATER' : 'INVALID_CREDENTIALS',
+          },
+        },
+        manager,
+      );
+    }
+    const revokeSession =
+      !isLocked &&
+      attempt.action === 'auth.unlock_screen' &&
+      failures + 1 >= maxFailures;
+    if (revokeSession)
+      await this.sessions.revokeById(
+        attempt.targetId,
+        user.id,
+        new Date(),
+        manager,
+      );
+    // Return the refusal so the transaction commits its failure record and any revocation first.
+    return isLocked || revokeSession
+      ? new AppError({
+          status: 429,
+          code: 'LOGIN_RETRY_LATER',
+          message: '登录失败次数过多，请在 15 分钟后重试',
+        })
+      : new AppError({
+          status: 401,
+          code: 'INVALID_CREDENTIALS',
+          message:
+            attempt.action === 'auth.login' ? '用户名或密码错误' : '密码不正确',
+        });
+  }
+
+  async verifyOwnPassword(
+    principal: AuthenticatedPrincipal,
+    password: unknown,
+    ipAddress: string,
+    userAgent: string,
+  ) {
+    if (typeof password !== 'string' || !password) {
+      throw new AppError({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: '请输入当前密码',
+      });
+    }
+    const security = await this.settings.security();
+    const refusal = await this.dataSource.transaction(async (manager) => {
+      const user = await this.users.findByIdForUpdate(
+        principal.user.id,
+        manager,
+      );
+      const expired = new AppError({
+        status: 401,
+        code: 'UNAUTHORIZED',
+        message: '登录状态已失效，请重新登录',
+      });
+      if (!user?.enabled) return expired;
+      const attempt = {
+        action: 'auth.unlock_screen' as const,
+        targetId: principal.session.id,
+        ipAddress,
+        userAgent,
+      };
+      const denied = await this.checkAccountPassword(
+        user,
+        password,
+        attempt,
+        security.maxLoginFailures,
+        manager,
+      );
+      if (denied) return denied;
+      if (
+        !(await this.sessions.renewIdleDeadline(
+          principal.session,
+          new Date(),
+          manager,
+        ))
+      )
+        return expired;
+      await this.audit.record(
+        {
+          ...attempt,
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorDisplayName: user.displayName,
+          targetType: 'session',
+          targetLabel: user.username,
+          status: 'success',
+        },
+        manager,
+      );
+    });
+    if (refusal) throw refusal;
+    return { verified: true as const };
+  }
+
   async login(input: {
     username: string;
     password: string;
@@ -169,131 +299,133 @@ export class AuthSessionService {
         message: '请输入用户名和密码',
       });
     }
-    const now = new Date();
-    const user = await this.users.findAuthByUsername(username);
-    if (!user) {
-      await this.audit.recordBestEffort({
-        actorUsername: username,
-        action: 'auth.login',
-        targetType: 'session',
-        targetLabel: username,
-        status: 'failure',
-        ipAddress: input.ipAddress,
-        userAgent: input.userAgent,
-        detail: { reason: 'INVALID_CREDENTIALS' },
-      });
-      throw new AppError({
-        status: 401,
-        code: 'INVALID_CREDENTIALS',
-        message: '用户名或密码错误',
-      });
-    }
     const security = await this.settings.security();
-    if (
-      (await this.audit.recentFailedLogins(user.id, now)) >=
-      security.maxLoginFailures
-    ) {
-      throw new AppError({
-        status: 429,
-        code: 'LOGIN_RETRY_LATER',
-        message: '登录失败次数过多，请在 15 分钟后重试',
-      });
-    }
-    const matched = await verifyPassword(input.password, user.passwordHash);
-    if (!matched) {
-      await this.audit.recordBestEffort({
-        actorUserId: user.id,
-        actorUsername: user.username,
-        actorDisplayName: user.displayName,
-        action: 'auth.login',
-        targetType: 'session',
-        targetId: user.id,
-        targetLabel: user.username,
-        status: 'failure',
-        ipAddress: input.ipAddress,
-        userAgent: input.userAgent,
-        detail: { reason: 'INVALID_CREDENTIALS' },
-      });
-      throw new AppError({
-        status: 401,
-        code: 'INVALID_CREDENTIALS',
-        message: '用户名或密码错误',
-      });
-    }
-    if (!user.enabled) {
-      await this.audit.recordBestEffort({
-        actorUserId: user.id,
-        actorUsername: user.username,
-        actorDisplayName: user.displayName,
-        action: 'auth.login',
-        targetType: 'session',
-        targetId: user.id,
-        targetLabel: user.username,
-        status: 'failure',
-        ipAddress: input.ipAddress,
-        userAgent: input.userAgent,
-        detail: { reason: 'ACCOUNT_DISABLED' },
-      });
-      throw new AppError({
-        status: 403,
-        code: 'ACCOUNT_DISABLED',
-        message: '当前账号已被停用，请联系管理员',
-      });
-    }
-    if (
-      user.mustChangePassword &&
-      user.tempPasswordExpiresAt &&
-      new Date(user.tempPasswordExpiresAt).getTime() <= now.getTime()
-    ) {
-      await this.audit.recordBestEffort({
-        actorUserId: user.id,
-        actorUsername: user.username,
-        actorDisplayName: user.displayName,
-        action: 'auth.login',
-        targetType: 'session',
-        targetId: user.id,
-        targetLabel: user.username,
-        status: 'failure',
-        ipAddress: input.ipAddress,
-        userAgent: input.userAgent,
-        detail: { reason: 'TEMP_PASSWORD_EXPIRED' },
-      });
-      throw new AppError({
-        status: 401,
-        code: 'TEMP_PASSWORD_EXPIRED',
-        message: '临时密码已过期，请联系超级管理员重新重置',
-      });
-    }
-    const role = await this.access.findById(user.roleId);
-    if (!role) {
-      throw new AppError({
-        status: 403,
-        code: 'ROLE_NOT_FOUND',
-        message: '账号角色无效，请联系管理员',
-      });
-    }
-    const created = await this.sessions.createSession({
-      userId: user.id,
-      remember: input.remember,
-      idleMinutes: security.sessionIdleTimeoutMinutes,
-      rememberDays: security.rememberMeDays,
-      userAgent: input.userAgent,
-      ipAddress: input.ipAddress,
-      now,
+    const signedIn = await this.dataSource.transaction(async (manager) => {
+      const user = await this.users.findAuthByUsername(username, manager, true);
+      if (!user) {
+        await this.audit.record(
+          {
+            actorUsername: username,
+            action: 'auth.login',
+            targetType: 'session',
+            targetLabel: username,
+            status: 'failure',
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            detail: { reason: 'INVALID_CREDENTIALS' },
+          },
+          manager,
+        );
+        return new AppError({
+          status: 401,
+          code: 'INVALID_CREDENTIALS',
+          message: '用户名或密码错误',
+        });
+      }
+      const denied = await this.checkAccountPassword(
+        user,
+        input.password,
+        {
+          action: 'auth.login',
+          targetId: user.id,
+          ipAddress: input.ipAddress,
+          userAgent: input.userAgent,
+        },
+        security.maxLoginFailures,
+        manager,
+      );
+      if (denied) return denied;
+      const now = new Date();
+      if (!user.enabled) {
+        await this.audit.record(
+          {
+            actorUserId: user.id,
+            actorUsername: user.username,
+            actorDisplayName: user.displayName,
+            action: 'auth.login',
+            targetType: 'session',
+            targetId: user.id,
+            targetLabel: user.username,
+            status: 'failure',
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            detail: { reason: 'ACCOUNT_DISABLED' },
+          },
+          manager,
+        );
+        return new AppError({
+          status: 403,
+          code: 'ACCOUNT_DISABLED',
+          message: '当前账号已被停用，请联系管理员',
+        });
+      }
+      if (
+        user.mustChangePassword &&
+        user.tempPasswordExpiresAt &&
+        new Date(user.tempPasswordExpiresAt).getTime() <= now.getTime()
+      ) {
+        await this.audit.record(
+          {
+            actorUserId: user.id,
+            actorUsername: user.username,
+            actorDisplayName: user.displayName,
+            action: 'auth.login',
+            targetType: 'session',
+            targetId: user.id,
+            targetLabel: user.username,
+            status: 'failure',
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            detail: { reason: 'TEMP_PASSWORD_EXPIRED' },
+          },
+          manager,
+        );
+        return new AppError({
+          status: 401,
+          code: 'TEMP_PASSWORD_EXPIRED',
+          message: '临时密码已过期，请联系超级管理员重新重置',
+        });
+      }
+      const role = await this.access.findById(user.roleId, manager);
+      if (!role) {
+        throw new AppError({
+          status: 403,
+          code: 'ROLE_NOT_FOUND',
+          message: '账号角色无效，请联系管理员',
+        });
+      }
+      const created = await this.sessions.createSession(
+        {
+          userId: user.id,
+          remember: input.remember,
+          idleMinutes: security.sessionIdleTimeoutMinutes,
+          rememberDays: security.rememberMeDays,
+          userAgent: input.userAgent,
+          ipAddress: input.ipAddress,
+          now,
+        },
+        manager,
+      );
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorDisplayName: user.displayName,
+          action: 'auth.login',
+          targetType: 'session',
+          targetId: created.session.id,
+          targetLabel: user.username,
+          status: 'success',
+          ipAddress: input.ipAddress,
+          userAgent: input.userAgent,
+          detail: { remember: input.remember },
+        },
+        manager,
+      );
+      return { created, user, role };
     });
-    await this.audit.recordBestEffort({
-      actorUserId: user.id,
-      actorUsername: user.username,
-      actorDisplayName: user.displayName,
-      action: 'auth.login',
-      targetType: 'session',
-      targetId: created.session.id,
-      targetLabel: user.username,
-      status: 'success',
-      ipAddress: input.ipAddress,
-      userAgent: input.userAgent,
-      detail: { remember: input.remember },
-    });
+    if (signedIn instanceof AppError) throw signedIn;
+    const { created, user, role } = signedIn;
     this.logger.info(
       { event: 'auth.login', userId: user.id, remember: input.remember },
       'User signed in',

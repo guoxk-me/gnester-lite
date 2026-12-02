@@ -47,6 +47,10 @@ function isPgUniqueViolation(error: unknown): boolean {
 export class DepartmentsService {
   constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
 
+  countDepartments(manager: EntityManager): Promise<number> {
+    return this.repo(manager).count();
+  }
+
   private repo(manager?: EntityManager): Repository<DepartmentEntity> {
     return (manager ?? this.dataSource.manager).getRepository(DepartmentEntity);
   }

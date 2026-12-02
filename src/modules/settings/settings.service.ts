@@ -51,7 +51,18 @@ export class SettingsService {
     userId: string,
     manager: EntityManager,
   ) {
-    const settings = validateSettings(input, defaults);
+    // AI modified: older clients omit watermark fields; serialize saves so they retain the latest policy.
+    await manager.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('gnester.settings', 0))",
+    );
+    const site = await manager.findOneBy(SystemSettingEntity, { key: 'site' });
+    const settings = validateSettings(input, {
+      ...defaults,
+      site: {
+        ...defaults.site,
+        ...(site?.valueJson as Partial<typeof siteDefaults>),
+      },
+    });
     await manager.upsert(
       SystemSettingEntity,
       Object.entries(settings).map(([key, valueJson]) => ({

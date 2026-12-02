@@ -116,8 +116,16 @@ export class FilesService {
     });
   }
 
+  countStoredFiles(manager: EntityManager): Promise<number> {
+    return this.repo(manager).count();
+  }
+
   private repo(manager?: EntityManager): Repository<StoredFileEntity> {
     return (manager ?? this.dataSource.manager).getRepository(StoredFileEntity);
+  }
+
+  get storageDriver() {
+    return this.storage.driver;
   }
 
   getMaxFileSizeBytes(): number {

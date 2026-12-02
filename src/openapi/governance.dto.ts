@@ -71,6 +71,10 @@ export class SiteSettingsDto {
   logoUrl!: string;
   @ApiProperty({ type: String })
   footerText!: string;
+  @ApiProperty({ type: Boolean, default: false, required: false })
+  watermarkEnabled?: boolean;
+  @ApiProperty({ type: String, maxLength: 64, default: '', required: false })
+  watermarkText?: string;
 }
 
 export class UploadPolicyDto {

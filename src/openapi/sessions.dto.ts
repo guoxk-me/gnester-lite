@@ -35,6 +35,15 @@ export class AdminSessionDto extends OwnSessionDto {
   isSuperAdmin!: boolean;
 }
 
+export class VerifyPasswordDto {
+  @ApiProperty({ type: String, minLength: 1, writeOnly: true })
+  password!: string;
+}
+export class VerifiedPasswordDto {
+  @ApiProperty({ type: Boolean, enum: [true] })
+  verified!: true;
+}
+
 export class ChangePasswordDto {
   @ApiProperty({ type: String })
   currentPassword!: string;

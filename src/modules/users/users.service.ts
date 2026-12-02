@@ -50,6 +50,10 @@ function isUuid(value: string): boolean {
 export class UsersService {
   constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
 
+  countUsers(manager: EntityManager): Promise<number> {
+    return this.repo(manager).count();
+  }
+
   private repo(manager?: EntityManager): Repository<UserEntity> {
     return (manager ?? this.dataSource.manager).getRepository(UserEntity);
   }
@@ -99,13 +103,15 @@ export class UsersService {
   async findAuthByUsername(
     username: string,
     manager?: EntityManager,
+    forUpdate = false,
   ): Promise<UserAuthRecord | null> {
-    const entity = await this.repo(manager)
+    const account = this.repo(manager)
       .createQueryBuilder('user')
       .where('LOWER(user.username) = LOWER(:username)', {
         username: username.trim(),
-      })
-      .getOne();
+      });
+    if (forUpdate) account.setLock('pessimistic_write');
+    const entity = await account.getOne();
     return entity ? toUserAuthRecord(entity) : null;
   }
 

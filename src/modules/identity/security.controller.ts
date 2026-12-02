@@ -14,6 +14,7 @@ import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   RequirePermission,
   SuperAdminOnly,
+  SkipSessionActivity,
 } from '../../common/auth-decorators.js';
 import { GovernanceService } from './governance.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
@@ -24,6 +25,8 @@ export class SecurityController {
     @Inject(GovernanceService) private readonly governance: GovernanceService,
   ) {}
   @RequirePermission('read', 'AuditLog')
+  // AI modified: polling the overview must not renew an unattended session.
+  @SkipSessionActivity()
   @Get('login-overview')
   @ApiData(LoginSecurityDto)
   async overview(@Req() request: AuthenticatedRequest) {
@@ -50,7 +53,7 @@ export class SecurityController {
     return {
       data: await this.governance.listAuditLogs(
         {
-          action: 'auth.login',
+          actions: ['auth.login', 'auth.unlock_screen'],
           status: 'failure',
           keyword: query.keyword,
           ipAddress: query.ipAddress,

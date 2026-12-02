@@ -34,6 +34,15 @@ export class SessionsService {
     return (manager ?? this.dataSource.manager).getRepository(SessionEntity);
   }
 
+  countActiveSessions(manager: EntityManager): Promise<number> {
+    return this.repo(manager)
+      .createQueryBuilder('session')
+      .where('session.revokedAt IS NULL')
+      .andWhere('session.idleExpiresAt > CURRENT_TIMESTAMP')
+      .andWhere('session.absoluteExpiresAt > CURRENT_TIMESTAMP')
+      .getCount();
+  }
+
   async createSession(
     input: CreateSessionInput,
     manager?: EntityManager,
@@ -93,7 +102,6 @@ export class SessionsService {
     now = new Date(),
     manager?: EntityManager,
   ): Promise<void> {
-    // AI modified: keep the idle policy issued with this session when extending its deadline.
     const issuedIdleMs =
       session.idleExpiresAt.getTime() - session.lastActiveAt.getTime();
     if (
@@ -102,22 +110,31 @@ export class SessionsService {
     ) {
       return;
     }
-    const idleMs = issuedIdleMs;
-    const nextIdle = new Date(
-      Math.min(now.getTime() + idleMs, session.absoluteExpiresAt.getTime()),
-    );
-    // AI modified: conditional update guarantees concurrent revocation is never undone by activity touch.
-    await this.repo(manager)
+    await this.renewIdleDeadline(session, now, manager);
+  }
+
+  async renewIdleDeadline(
+    session: SessionRecord,
+    now = new Date(),
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    // AI modified: only the same active session can renew; concurrent activity can only move deadlines forward.
+    const renewal = await this.repo(manager)
       .createQueryBuilder()
       .update(SessionEntity)
-      .set({ lastActiveAt: now, idleExpiresAt: nextIdle })
+      .set({
+        lastActiveAt: () => 'GREATEST(last_active_at, :now)',
+        idleExpiresAt: () =>
+          'LEAST(absolute_expires_at, GREATEST(last_active_at, :now) + (idle_expires_at - last_active_at))',
+      })
       .where('id = :id', { id: session.id })
+      .andWhere('auth_context = :context', { context: session.authContext })
       .andWhere('revoked_at IS NULL')
-      .andWhere(
-        'absolute_expires_at > :now AND idle_expires_at > :now AND last_active_at <= :now',
-        { now },
-      )
+      .andWhere('absolute_expires_at > :now AND idle_expires_at > :now', {
+        now,
+      })
       .execute();
+    return renewal.affected === 1;
   }
 
   async rotateToken(

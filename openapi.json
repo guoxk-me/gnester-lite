@@ -280,6 +280,98 @@
         ]
       }
     },
+    "/api/auth/verify-password": {
+      "post": {
+        "operationId": "AuthController_verifyPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/VerifiedPasswordDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/LoginRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/logout": {
       "post": {
         "operationId": "AuthController_logout",
@@ -733,7 +825,20 @@
     "/api/settings/public": {
       "get": {
         "operationId": "SettingsController_publicSite",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -774,7 +879,20 @@
     "/api/settings": {
       "get": {
         "operationId": "SettingsController_all",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -811,7 +929,20 @@
       },
       "put": {
         "operationId": "SettingsController_save",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -909,6 +1040,75 @@
         },
         "tags": [
           "dashboard"
+        ]
+      }
+    },
+    "/api/system/monitor": {
+      "get": {
+        "operationId": "SystemMonitorController_snapshot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SystemMonitorDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "system"
         ]
       }
     },
@@ -4476,6 +4676,33 @@
           "message"
         ]
       },
+      "VerifiedPasswordDto": {
+        "type": "object",
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "verified"
+        ]
+      },
+      "VerifyPasswordDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
       "LogoutResultDto": {
         "type": "object",
         "properties": {
@@ -4685,6 +4912,15 @@
           "footerText": {
             "type": "string"
           },
+          "watermarkEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "watermarkText": {
+            "type": "string",
+            "maxLength": 64,
+            "default": ""
+          },
           "upload": {
             "$ref": "#/components/schemas/UploadPolicyDto"
           }
@@ -4715,6 +4951,15 @@
           },
           "footerText": {
             "type": "string"
+          },
+          "watermarkEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "watermarkText": {
+            "type": "string",
+            "maxLength": 64,
+            "default": ""
           }
         },
         "required": [
@@ -4877,6 +5122,196 @@
           "roleDistribution",
           "actionBreakdown",
           "deviceDistribution"
+        ]
+      },
+      "RuntimeMetricsDto": {
+        "type": "object",
+        "properties": {
+          "nodeVersion": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "number"
+          },
+          "uptimeSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "nodeVersion",
+          "platform",
+          "arch",
+          "pid",
+          "uptimeSeconds"
+        ]
+      },
+      "MemoryMetricsDto": {
+        "type": "object",
+        "properties": {
+          "rssBytes": {
+            "type": "number"
+          },
+          "heapUsedBytes": {
+            "type": "number"
+          },
+          "heapTotalBytes": {
+            "type": "number"
+          },
+          "systemTotalBytes": {
+            "type": "number"
+          },
+          "systemFreeBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rssBytes",
+          "heapUsedBytes",
+          "heapTotalBytes",
+          "systemTotalBytes",
+          "systemFreeBytes"
+        ]
+      },
+      "CpuMetricsDto": {
+        "type": "object",
+        "properties": {
+          "cores": {
+            "type": "number"
+          },
+          "loadAverage": {
+            "minItems": 3,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "cores",
+          "loadAverage"
+        ]
+      },
+      "TableCountsDto": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "number"
+          },
+          "roles": {
+            "type": "number"
+          },
+          "activeSessions": {
+            "type": "number"
+          },
+          "auditLogs": {
+            "type": "number"
+          },
+          "storedFiles": {
+            "type": "number"
+          },
+          "departments": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "users",
+          "roles",
+          "activeSessions",
+          "auditLogs",
+          "storedFiles",
+          "departments"
+        ]
+      },
+      "DatabaseMetricsDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "up"
+            ]
+          },
+          "latencyMs": {
+            "type": "number"
+          },
+          "version": {
+            "type": "string"
+          },
+          "databaseSizeBytes": {
+            "type": "number"
+          },
+          "activeConnections": {
+            "type": "number"
+          },
+          "tables": {
+            "$ref": "#/components/schemas/TableCountsDto"
+          }
+        },
+        "required": [
+          "status",
+          "latencyMs",
+          "version",
+          "databaseSizeBytes",
+          "activeConnections",
+          "tables"
+        ]
+      },
+      "StorageMetricsDto": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "enum": [
+              "local",
+              "s3"
+            ]
+          },
+          "maxFileSizeMb": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "driver",
+          "maxFileSizeMb"
+        ]
+      },
+      "SystemMonitorDto": {
+        "type": "object",
+        "properties": {
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/RuntimeMetricsDto"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryMetricsDto"
+          },
+          "cpu": {
+            "$ref": "#/components/schemas/CpuMetricsDto"
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseMetricsDto"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageMetricsDto"
+          }
+        },
+        "required": [
+          "capturedAt",
+          "runtime",
+          "memory",
+          "cpu",
+          "database",
+          "storage"
         ]
       },
       "LoginFailuresDto": {

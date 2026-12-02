@@ -22,14 +22,16 @@ HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm st
 ## 已实现 API 概览
 
 - **鉴权与个人安全**：`GET /api/auth/session`、`POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/auth/change-password`、`PATCH /api/auth/profile`、`GET /api/auth/sessions`、`DELETE /api/auth/sessions/:id`、`DELETE /api/auth/sessions/others`、`DELETE /api/auth/sessions`
+- 已登录用户解锁屏幕时，通过 `POST /api/auth/verify-password` 核验当前密码。验证成功会延长空闲期限，最晚至本次登录的绝对到期时间。验密与登录共用限流额度和账号的 15 分钟失败计数。成功登录、成功验密或管理员解锁会重置该计数。验密失败触及阈值时返回 `429 LOGIN_RETRY_LATER` 并撤销当前会话。此前已锁定的账号会直接收到 429。验密结果以 `auth.unlock_screen` 写入审计。
 - **系统管理（`@SuperAdminOnly()`）**：
   - 用户管理：`GET/POST /api/users`、`GET/PATCH/DELETE /api/users/:id`、`POST /api/users/:id/reset-password`
   - 角色管理：`GET /api/roles/permissions`、`GET/POST /api/roles`、`GET/PATCH/DELETE /api/roles/:id`
   - 在线会话：`GET /api/sessions`、`DELETE /api/sessions/:id`
+  - 系统监控通过 `GET /api/system/monitor` 返回当前进程、内存、CPU、PostgreSQL、存储及业务表统计。自动刷新保留原会话空闲期限。同一进程共享 3 秒监控快照。审计表的 PostgreSQL 行数估计达到 10,000 后显示估算值。活跃连接数仅统计当前数据库角色可见的活动，具有 `pg_read_all_stats` 权限的角色可查看其他角色的活动。
 - **审计日志**：持有 `read:AuditLog` 可查询 `GET /api/audit-logs` 或调用 `GET /api/audit-logs/export`。CSV 使用相同的筛选条件和数据范围，最多返回 5,000 行。`X-Export-Truncated: true` 表示仍有匹配项。导出写入 `audit.exported` 审计记录。
 - **登录安全**：审计读取权限允许访问 `GET /api/security/login-overview` 和 `GET /api/security/failed-logins`。超级管理员使用 `POST /api/security/login-locks/:id/unlock` 解锁，系统记录 `admin.login_unlocked`。
 - **数据范围**：部署前运行角色数据范围迁移。现有角色默认全部数据，角色可选全部、本部门及子部门、本部门、本人和自定义部门。部门、审计、文件和公告接口会核验当前用户的数据范围。
-- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌和有效上传策略 `upload`。具有 `manage:Setting` 权限的用户通过 `GET/PUT /api/settings` 读取和保存站点、安全与上传策略。部署时先运行迁移。安全分组里的临时密码规则保持只读。
+- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌和有效上传策略 `upload`。具有 `manage:Setting` 权限的用户通过 `GET/PUT /api/settings` 读取和保存站点、安全与上传策略。这三个请求可加 `?include=watermark` 获取 `watermarkEnabled` 和 `watermarkText`。旧客户端保存其他设置时，服务端保留已配置的水印。旧站点默认关闭水印。部署时先运行迁移。安全分组里的临时密码规则保持只读。
 - **仪表盘**：`GET /api/dashboard/overview?days=7|30` 按 UTC 日期汇总。同时具有审计读取权限和全部数据范围的账号获取全局统计，其余账号获取个人统计。
 - **批量导入**：`POST /api/users/import` 仅超级管理员可用，`POST /api/dicts/types/:typeId/items/import` 需要 `manage:Dict`。每次 1–500 行。响应列出成功数、失败数及错误行，用户导入在本次响应中返回临时密码。
 - **探针**：`GET /health/live`、`GET /health/ready`

@@ -33,7 +33,9 @@ it('limits writes by trusted client and action without consuming read or health 
       statusCode: 429,
       code: 'RATE_LIMITED',
     });
-    await post('/api/auth/login', '192.0.2.2').expect(204);
+    await post('/api/auth/verify-password').expect(429);
+    await post('/API/auth/verify-password/', '192.0.2.2').expect(204);
+    await post('/api/auth/login', '192.0.2.2').expect(429);
     await post('/api/files/upload').expect(204);
     await post('/api/files/upload').expect(429);
     await post('/api/users').expect(204);

@@ -38,6 +38,10 @@ function toRoleRecord(entity: RoleEntity): RoleRecord {
 export class AccessService {
   constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
 
+  countRoles(manager: EntityManager): Promise<number> {
+    return this.repo(manager).count();
+  }
+
   private repo(manager?: EntityManager): Repository<RoleEntity> {
     return (manager ?? this.dataSource.manager).getRepository(RoleEntity);
   }

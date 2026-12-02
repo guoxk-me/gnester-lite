@@ -4,12 +4,22 @@ import {
   SettingsBundleDto,
   SettingsDto,
 } from '../../openapi/governance.dto.js';
-import { Body, Controller, Get, Inject, Put, Req } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Inject, Put, Query, Req } from '@nestjs/common';
+import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Public, RequirePermission } from '../../common/auth-decorators.js';
 import { GovernanceService } from './governance.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
+import type { SystemSettingsBundle } from '../settings/settings.types.js';
+
+// AI modified: older clients strictly validate all three settings responses, including defaults.
+const legacySite = { watermarkEnabled: undefined, watermarkText: undefined };
 @ApiTags('settings')
+@ApiQuery({
+  name: 'include',
+  required: false,
+  enum: ['watermark'],
+  description: 'Opt in to workspace watermark settings.',
+})
 @Controller('api/settings')
 export class SettingsController {
   constructor(
@@ -19,22 +29,47 @@ export class SettingsController {
   @Public()
   @Get('public')
   @ApiData(PublicSettingsDto)
-  async publicSite() {
-    return { data: await this.governance.publicSite() };
+  async publicSite(@Query('include') include?: string) {
+    const site = await this.governance.publicSite();
+    return {
+      data: include === 'watermark' ? site : { ...site, ...legacySite },
+    };
   }
   @RequirePermission('manage', 'Setting')
   @Get()
   @ApiData(SettingsBundleDto)
-  async all() {
-    return { data: await this.governance.systemSettings() };
+  async all(@Query('include') include?: string) {
+    return this.settingsResponse(
+      await this.governance.systemSettings(),
+      include,
+    );
   }
   @RequirePermission('manage', 'Setting')
   @Put()
   @ApiData(SettingsBundleDto)
   @ApiBody({ type: SettingsDto })
-  async save(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
+  async save(
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+    @Query('include') include?: string,
+  ) {
+    return this.settingsResponse(
+      await this.governance.saveSettings(body, request.principal!),
+      include,
+    );
+  }
+
+  private settingsResponse(
+    bundle: { settings: SystemSettingsBundle; defaults: SystemSettingsBundle },
+    include?: string,
+  ) {
+    if (include === 'watermark') return { data: bundle };
+    const { settings, defaults } = bundle;
     return {
-      data: await this.governance.saveSettings(body, request.principal!),
+      data: {
+        settings: { ...settings, site: { ...settings.site, ...legacySite } },
+        defaults: { ...defaults, site: { ...defaults.site, ...legacySite } },
+      },
     };
   }
 }
