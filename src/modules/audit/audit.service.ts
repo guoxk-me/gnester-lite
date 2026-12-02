@@ -1,3 +1,4 @@
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AuditLogEntity } from './audit-log.entity.js';
@@ -28,10 +29,24 @@ function toAuditLogRecord(entity: AuditLogEntity): AuditLogRecord {
 
 @Injectable()
 export class AuditService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    @InjectPinoLogger(AuditService.name) private readonly logger: PinoLogger,
+  ) {}
 
   private repo(manager?: EntityManager): Repository<AuditLogEntity> {
     return (manager ?? this.dataSource.manager).getRepository(AuditLogEntity);
+  }
+
+  async recordBestEffort(input: RecordAuditLogInput): Promise<void> {
+    try {
+      await this.record(input);
+    } catch (error) {
+      this.logger.warn(
+        { event: 'audit.write_failed', action: input.action, err: error },
+        'Failed to write audit log entry',
+      );
+    }
   }
 
   async record(
@@ -89,18 +104,75 @@ export class AuditService {
         .slice(0, 8),
     };
   }
+  // AI modified: login and the security panel share the same rolling window and reset events.
+  private readonly activeFailures = `SELECT f.* FROM audit_logs f
+    WHERE f.actor_user_id IS NOT NULL AND f.action='auth.login' AND f.status='failure'
+      AND f.detail->>'reason'='INVALID_CREDENTIALS' AND f.created_at > $1::timestamptz
+      AND NOT EXISTS (SELECT 1 FROM audit_logs r WHERE r.status='success' AND r.created_at >= f.created_at
+        AND ((r.action='auth.login' AND r.actor_user_id=f.actor_user_id)
+        OR (r.action='admin.login_unlocked' AND r.target_id=f.actor_user_id::text)))`;
+
+  async loginSecurityOverview(
+    threshold: number,
+    now: Date,
+    actorIds?: readonly string[],
+  ) {
+    const windowStart = new Date(now.getTime() - 15 * 60_000);
+    const accounts = await this.dataSource.query<
+      {
+        userId: string;
+        username: string;
+        failedCount: number;
+        locked: boolean;
+        unlocksAt: Date | null;
+        lastFailedAt: Date;
+        lastIpAddress: string;
+      }[]
+    >(
+      `WITH failures AS (${this.activeFailures} AND ($2::uuid[] IS NULL OR f.actor_user_id=ANY($2)))
+       SELECT actor_user_id AS "userId",(array_agg(actor_username ORDER BY created_at DESC))[1] AS username,
+       count(*)::int AS "failedCount",count(*) >= $3::int AS locked,
+       (array_agg(created_at ORDER BY created_at DESC))[$3::int] + interval '15 minutes' AS "unlocksAt",
+       max(created_at) AS "lastFailedAt",(array_agg(ip_address ORDER BY created_at DESC))[1] AS "lastIpAddress"
+       FROM failures GROUP BY actor_user_id ORDER BY count(*) DESC,max(created_at) DESC`,
+      [windowStart, actorIds ?? null, threshold],
+    );
+    const [summary] = await this.dataSource.query<
+      { failedAttempts: number; sourceIps: number }[]
+    >(
+      `SELECT count(*)::int AS "failedAttempts",count(DISTINCT nullif(ip_address,''))::int AS "sourceIps" FROM audit_logs
+       WHERE action='auth.login' AND status='failure' AND created_at >= $1 AND ($2::uuid[] IS NULL OR actor_user_id=ANY($2))`,
+      [new Date(now.getTime() - 86400000), actorIds ?? null],
+    );
+    return {
+      accounts,
+      threshold,
+      lockedAccounts: accounts.filter((account) => account.locked).length,
+      failedAttempts: summary?.failedAttempts ?? 0,
+      sourceIps: summary?.sourceIps ?? 0,
+    };
+  }
+
   async recentFailedLogins(userId: string, now: Date): Promise<number> {
     const rows = await this.dataSource.query<{ count: number }[]>(
-      "SELECT count(*)::int AS count FROM audit_logs WHERE actor_user_id=$1 AND action='auth.login' AND status='failure' AND detail->>'reason'='INVALID_CREDENTIALS' AND created_at > GREATEST($2::timestamptz,COALESCE((SELECT max(created_at) FROM audit_logs WHERE actor_user_id=$1 AND action='auth.login' AND status='success'),'-infinity'))",
-      [userId, new Date(now.getTime() - 15 * 60_000)],
+      `SELECT count(*)::int AS count FROM (${this.activeFailures} AND f.actor_user_id=$2) failures`,
+      [new Date(now.getTime() - 15 * 60_000), userId],
     );
     return rows[0]?.count ?? 0;
   }
-  async listLogs(
-    query: AuditLogListQuery,
+  private filteredLogs(
+    query: Omit<AuditLogListQuery, 'page' | 'pageSize'>,
     manager?: EntityManager,
-  ): Promise<AuditLogListResult> {
+  ) {
     const qb = this.repo(manager).createQueryBuilder('log');
+    if (query.actorIds)
+      qb.andWhere('log.actorUserId = ANY(:actorIds)', {
+        actorIds: query.actorIds,
+      });
+    if (query.reason)
+      qb.andWhere("log.detail->>'reason' = :reason", { reason: query.reason });
+    if (query.ipAddress)
+      qb.andWhere('log.ipAddress = :ip', { ip: query.ipAddress });
     if (query.actorUserId?.trim()) {
       qb.andWhere('log.actorUserId = :actorUserId', {
         actorUserId: query.actorUserId.trim(),
@@ -131,7 +203,22 @@ export class AuditService {
         qb.andWhere('log.createdAt <= :dateTo', { dateTo: end });
       }
     }
-    qb.orderBy('log.createdAt', 'DESC')
+    return qb.orderBy('log.createdAt', 'DESC').addOrderBy('log.id', 'DESC');
+  }
+
+  async exportLogs(
+    query: Omit<AuditLogListQuery, 'page' | 'pageSize'>,
+    limit: number,
+  ) {
+    const entities = await this.filteredLogs(query).take(limit).getMany();
+    return entities.map(toAuditLogRecord);
+  }
+
+  async listLogs(
+    query: AuditLogListQuery,
+    manager?: EntityManager,
+  ): Promise<AuditLogListResult> {
+    const qb = this.filteredLogs(query, manager)
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [entities, total] = await qb.getManyAndCount();

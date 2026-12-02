@@ -6,7 +6,7 @@
 
 ## 本地运行
 
-使用 Node 24.21.0–24.x、pnpm 10.28.0 和 Docker。
+使用 Node 24.21.0–24.x、pnpm 12.11.2 和 Docker。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -26,9 +26,11 @@ HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm st
   - 用户管理：`GET/POST /api/users`、`GET/PATCH/DELETE /api/users/:id`、`POST /api/users/:id/reset-password`
   - 角色管理：`GET /api/roles/permissions`、`GET/POST /api/roles`、`GET/PATCH/DELETE /api/roles/:id`
   - 在线会话：`GET /api/sessions`、`DELETE /api/sessions/:id`
-  - 审计日志：`GET /api/audit-logs`
-- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌。具有 `manage:Setting` 权限的用户通过 `GET/PUT /api/settings` 读取和保存站点、安全与上传策略。部署时先运行迁移。安全分组里的临时密码规则保持只读。
-- **仪表盘**：`GET /api/dashboard/overview?days=7|30` 按 UTC 日期汇总。具有审计读取权限的账号获取全局统计，其他账号仅获取自己的活动与在线设备分布。
+- **审计日志**：持有 `read:AuditLog` 可查询 `GET /api/audit-logs` 或调用 `GET /api/audit-logs/export`。CSV 使用相同的筛选条件和数据范围，最多返回 5,000 行。`X-Export-Truncated: true` 表示仍有匹配项。导出写入 `audit.exported` 审计记录。
+- **登录安全**：审计读取权限允许访问 `GET /api/security/login-overview` 和 `GET /api/security/failed-logins`。超级管理员使用 `POST /api/security/login-locks/:id/unlock` 解锁，系统记录 `admin.login_unlocked`。
+- **数据范围**：部署前运行角色数据范围迁移。现有角色默认全部数据，角色可选全部、本部门及子部门、本部门、本人和自定义部门。部门、审计、文件和公告接口会核验当前用户的数据范围。
+- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌和有效上传策略 `upload`。具有 `manage:Setting` 权限的用户通过 `GET/PUT /api/settings` 读取和保存站点、安全与上传策略。部署时先运行迁移。安全分组里的临时密码规则保持只读。
+- **仪表盘**：`GET /api/dashboard/overview?days=7|30` 按 UTC 日期汇总。同时具有审计读取权限和全部数据范围的账号获取全局统计，其余账号获取个人统计。
 - **批量导入**：`POST /api/users/import` 仅超级管理员可用，`POST /api/dicts/types/:typeId/items/import` 需要 `manage:Dict`。每次 1–500 行。响应列出成功数、失败数及错误行，用户导入在本次响应中返回临时密码。
 - **探针**：`GET /health/live`、`GET /health/ready`
 
@@ -44,6 +46,24 @@ docker compose -f compose.prod.yaml up -d --build
 docker compose -f compose.prod.yaml run --rm backend node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js
 docker compose -f compose.prod.yaml run --rm backend node dist/commands/admin-init.js
 ```
+
+## 反代、存储与实时通知
+
+- Compose 仅发布前端端口。后端在此拓扑使用 `TRUST_PROXY=1` 读取 Nginx 转发的客户端 IP。直接暴露后端时使用默认的 `false`。生产默认 `COOKIE_SECURE=true`，内网纯 HTTP 联调需显式设为 `false`。
+- 写接口使用单进程内存限流。默认每个客户端 IP 在 60 秒内可登录 20 次、上传 30 次、执行其他写操作 120 次。环境变量为 `RATE_LIMIT_ENABLED`、`RATE_LIMIT_WINDOW_MS`、`RATE_LIMIT_LOGIN_MAX`、`RATE_LIMIT_UPLOAD_MAX` 和 `RATE_LIMIT_WRITE_MAX`。触发限制返回 429 和 `Retry-After`。
+- 收到停机信号会关闭通知流、HTTP 服务和日志；超过 `SHUTDOWN_TIMEOUT_MS`（默认 10,000）记录 `shutdown_timeout` 并以退出码 1 结束。
+- 本地文件默认存于 Compose 命名卷 `uploads-prod-data`，挂载到 `/app/uploads`。已有部署首次切换前需将旧容器内的文件复制到该卷。应用约束由 `STORAGE_MAX_FILE_SIZE_MB` 及后台上传策略共同决定。Nginx 默认允许 12 MiB 上传请求，提高应用上限时应同步调整代理上限。
+- 新上传使用 `STORAGE_DRIVER=local` 或 `s3`。S3 需要 `STORAGE_S3_BUCKET`、`STORAGE_S3_REGION` 和仅由环境注入的 `STORAGE_S3_ACCESS_KEY_ID`、`STORAGE_S3_SECRET_ACCESS_KEY`。MinIO 可设置 `STORAGE_S3_ENDPOINT` 与 `STORAGE_S3_FORCE_PATH_STYLE=true`。读写历史对象按文件记录里的驱动查找，切换新文件的存储位置后须保留原卷或原桶的访问配置。
+- `GET /api/notifications/stream?authContext=…` 以当前会话 Cookie 建立 SSE，发送 `unread_updated` 事件。25 秒心跳检查会话有效性，会话空闲期保持原值。事件分发在当前后端进程内工作。
+
+## 维护清理
+
+```sh
+pnpm run maintenance:cleanup --dry-run
+pnpm run maintenance:cleanup --sessions-days=7 --writes-days=7 --audit-days=90
+```
+
+默认清理已失效超过 7 天的会话、已创建超过 7 天的写入回执。审计默认保留，显式指定正数 `--audit-days` 才清理。输出 JSON 包含各表行数；`--dry-run` 仅计数。执行前运行数据库迁移，旧回执从迁移当天起计算保留期。回执过期后重新提交同一操作标识，会按新写入处理。
 
 ## 目录职责
 
@@ -109,7 +129,7 @@ pnpm start:prod
 
 ### Compose 的边界
 
-Compose 独立消费 env，不读取应用 YAML。`DATABASE_NAME`、`DATABASE_USERNAME`、`DATABASE_PASSWORD` 是必填共享参数；`DATABASE_PORT` 是宿主机映射端口（默认 15432），容器内固定 5432。当前应用运行在宿主机；若以后进入容器，需要重新明确主机名和端口。
+Compose 独立消费 env，不读取应用 YAML。`DATABASE_NAME`、`DATABASE_USERNAME`、`DATABASE_PASSWORD` 是必填共享参数；`DATABASE_PORT` 是宿主机映射端口（默认 15432），容器内固定 5432。开发应用在宿主机连接映射端口，生产 Compose 使用内部地址 `postgres:5432`。
 
 Compose 项目为 `gnester-lite`，镜像为 `postgres:18.6-bookworm`，开发卷为 `gnester-lite_postgres-data`。修改初始化账号不会重写已有卷。`pnpm db:stop` 停止服务并保留卷。
 
@@ -144,7 +164,7 @@ pnpm migration:run
 pnpm migration:revert
 ```
 
-每个命令先构建，再由 TypeORM CLI 加载 `dist/database/data-source.js`。生产迁移必须显式设置 `NODE_ENV=production` 并注入目标配置。生成的 SQL 必须审阅；执行和回退针对明确目标。当前没有业务迁移。
+每个命令先构建，再由 TypeORM CLI 加载 `dist/database/data-source.js`。生产迁移必须显式设置 `NODE_ENV=production` 并注入目标配置。生成的 SQL 必须审阅；执行和回退针对明确目标。现有迁移覆盖身份、部门、字典、通知、文件、审计、系统设置和写入回执。
 
 ## 日志和健康检查
 
@@ -185,14 +205,14 @@ this.logger.info(
 
 统一保护逻辑会遮盖敏感字段、已知数据库口令、凭据 URL、Bearer／键值形式的秘密及 SQL 文本；异常只读取允许的诊断属性，忽略任意附加 SQL、参数及请求对象。字符串最多输出 2000 字符，对象最多 5 层／每层 40 个属性，数组最多 20 项，cause 最多 3 层、每个 AggregateError 最多 3 项。字段脱敏与文本清洗共同使用，不能自动识别任意无标记的敏感自由文本：调用者仍须使用安全固定消息与明确业务字段，禁止整包记录请求、响应、配置和身份凭据。
 
-HTTP 错误响应继续只含 statusCode／requestId。正常 SIGTERM／SIGINT 由 main 明确串行执行 app.close、写 shutdown_completed、刷新日志和关闭开发 worker，完成后退出码为 0；应用生命周期钩子仍由 app.close 执行。异常退出走同一关闭路径，退出码为 1。强制杀进程或断电不在刷新保证内。
+通用 HTTP 错误返回 statusCode 和 requestId，业务错误另含 code 和 message。正常 SIGTERM／SIGINT 由 main 明确串行执行 app.close、写 shutdown_completed、刷新日志和关闭开发 worker，完成后退出码为 0；应用生命周期钩子仍由 app.close 执行。异常退出走同一关闭路径，退出码为 1。强制杀进程或断电不在刷新保证内。
 
 | 路由              | 正常                   | 不健康                          |
 | ----------------- | ---------------------- | ------------------------------- |
 | GET /health/live  | 200，`{"status":"ok"}` | 不检查数据库                    |
 | GET /health/ready | 200，`{"status":"ok"}` | 503，`{"status":"unavailable"}` |
 
-探针显式标记 `isPublic`，只公开最小状态；未来认证 guard 必须消费此标记。目前没有认证实现，不能把该标记视为其他接口已经受保护。
+探针通过 `@Public()` 公开最小状态。全局 IdentityGuard 对业务路由执行会话和权限检查。
 
 就绪执行 SELECT 1，响应等待上限 1 秒，pg 查询读取期限 800ms；共用一个在途检查，避免超时后堆积查询，连接获取仍受数据库 5 秒超时约束。读取期限不是 SQL 强制取消保证；探针只运行无写入的固定查询，成功时归还连接；查询失败或读取超时后，先关闭该客户端再释放 QueryRunner，防止业务请求复用仍忙的连接。关闭期间就绪为不可用，数据库故障不使存活检查失败。首次数据库连接失败会阻止 Nest 启动，因此不能声称启动期间探针已经监听。
 
@@ -213,6 +233,6 @@ pnpm verify:all   # 上述全部 + 真实隔离数据库、迁移和 ESM 启停
 
 ## OpenAPI
 
-In development and test, open `/docs` for Swagger UI or fetch `/docs-json` for the generated contract. Production does not register the documentation routes. Health probes, session lookup, login, logout and shared error responses have explicit wire schemas. The remaining management routes are grouped by controller.
+开发和测试环境提供 `/docs` 与 `/docs-json`。仓库中的 [openapi.json](openapi.json) 包含管理接口的请求、响应、筛选参数，以及文件、CSV 和 SSE 的媒体类型。
 
-Run `pnpm run openapi:export` to write `openapi.json` using the same controllers without starting HTTP or connecting to PostgreSQL. Pass `--out <path>` for a different destination. After building, `node dist/commands/openapi-export.js --stdout` writes only JSON to stdout.
+`pnpm run openapi:export` 在离线模式重新生成快照。CI 通过 `pnpm run openapi:check` 比对快照，运行时无需连接数据库。要输出到其他位置，可在构建后执行 `node dist/commands/openapi-export.js --out <path>`。

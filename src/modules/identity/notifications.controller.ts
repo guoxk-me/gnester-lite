@@ -1,4 +1,21 @@
-import { ApiTags } from '@nestjs/swagger';
+import { ApiData } from '../../openapi/admin-response.js';
+import {
+  AnnouncementDto,
+  NotificationDto,
+  NotificationsDto,
+  PublishAnnouncementDto,
+  RecipientOptionDto,
+} from '../../openapi/notifications.dto.js';
+import { parseCookies, SESSION_COOKIE_NAME } from '../../common/tokens.js';
+import { NotificationStreamService } from './notification-stream.service.js';
+import {
+  ApiBody,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -9,19 +26,21 @@ import {
   Post,
   Query,
   Req,
+  Sse,
 } from '@nestjs/common';
 import { readOperationId } from '../../common/complete-write.js';
 import { AppError } from '../../common/app-error.js';
 import {
   RequirePermission,
   SkipSessionActivity,
+  SkipAuthContext,
 } from '../../common/auth-decorators.js';
 import {
   ANNOUNCEMENT_TARGET_SCOPES,
   type AnnouncementTargetScope,
   type NotificationReadStatusFilter,
 } from '../notifications/notifications.types.js';
-import { IdentityService } from './identity.service.js';
+import { NotificationsAdminService } from './notifications-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 const SCOPE_SET = new Set<string>(ANNOUNCEMENT_TARGET_SCOPES);
@@ -56,12 +75,52 @@ function parseStringArray(raw: unknown): string[] {
 @Controller('api')
 export class NotificationsController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(NotificationStreamService)
+    private readonly stream: NotificationStreamService,
+    @Inject(NotificationsAdminService)
+    private readonly inbox: NotificationsAdminService,
   ) {}
+
+  @SkipSessionActivity()
+  @SkipAuthContext()
+  @ApiOperation({ security: [{ session: [] }] })
+  @ApiQuery({ name: 'authContext', required: true, type: String })
+  @ApiOkResponse({
+    description:
+      'unread_updated events carry unreadCount and an optional latest notification',
+    content: { 'text/event-stream': { schema: { type: 'string' } } },
+  })
+  @Sse('notifications/stream')
+  streamInbox(
+    @Req() request: AuthenticatedRequest,
+    @Query('authContext') authContext?: string,
+  ) {
+    const principal = request.principal!;
+    // AI modified: EventSource cannot send the ordinary auth-context header.
+    if (authContext !== principal.session.authContext) {
+      throw new AppError({
+        status: 409,
+        code: 'AUTH_CONTEXT_MISMATCH',
+        message: '登录状态已变化，请重新进入',
+      });
+    }
+    return this.stream.open(
+      principal.session,
+      parseCookies(request.headers.cookie)[SESSION_COOKIE_NAME]!,
+    );
+  }
 
   // --- Personal Inbox (any authenticated user) ---
 
+  // AI modified: a live event can refresh the open inbox without any user interaction.
+  @SkipSessionActivity()
   @Get('notifications')
+  @ApiData(NotificationsDto)
+  @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'category', required: false, type: String })
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listMyNotifications(
     @Req() request: AuthenticatedRequest,
     @Query('status') status?: string,
@@ -70,42 +129,53 @@ export class NotificationsController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.identity.listUserNotifications(
-      request.principal!,
-      {
-        status: parseReadStatus(status),
-        category: category?.trim() || undefined,
-        keyword: keyword?.trim() || undefined,
-        page: parsePositiveInt(page, 1, 10_000),
-        pageSize: parsePositiveInt(pageSize, 20, 100),
-      },
-    );
+    const result = await this.inbox.listUserNotifications(request.principal!, {
+      status: parseReadStatus(status),
+      category: category?.trim() || undefined,
+      keyword: keyword?.trim() || undefined,
+      page: parsePositiveInt(page, 1, 10_000),
+      pageSize: parsePositiveInt(pageSize, 20, 100),
+    });
     return { data: result };
   }
 
   @SkipSessionActivity()
   @Get('notifications/unread-count')
+  @ApiData({
+    type: 'object',
+    required: ['unreadCount'],
+    properties: { unreadCount: { type: 'integer' } },
+  })
   async unreadCount(@Req() request: AuthenticatedRequest) {
-    const unreadCount = await this.identity.getUnreadNotificationCount(
+    const unreadCount = await this.inbox.getUnreadNotificationCount(
       request.principal!,
     );
     return { data: { unreadCount } };
   }
 
   @Post('notifications/read-all')
+  @ApiData(
+    {
+      type: 'object',
+      required: ['updated'],
+      properties: { updated: { type: 'integer' } },
+    },
+    201,
+  )
   async markAllAsRead(@Req() request: AuthenticatedRequest) {
-    const updated = await this.identity.markAllNotificationsAsRead(
+    const updated = await this.inbox.markAllNotificationsAsRead(
       request.principal!,
     );
     return { data: { updated } };
   }
 
   @Post('notifications/:id/read')
+  @ApiData(NotificationDto, 201)
   async markAsRead(
     @Param('id') id: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    const record = await this.identity.markNotificationAsRead(
+    const record = await this.inbox.markNotificationAsRead(
       request.principal!,
       id,
     );
@@ -113,18 +183,28 @@ export class NotificationsController {
   }
 
   @Delete('notifications/:id')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async deleteNotification(
     @Param('id') id: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    await this.identity.deleteUserNotification(request.principal!, id);
+    await this.inbox.deleteUserNotification(request.principal!, id);
     return { data: { deleted: true } };
   }
 
   // Return only picker labels and IDs to announcement managers.
   @RequirePermission('manage', 'Announcement')
   @Get('admin/announcements/recipients/:scope')
+  @ApiData(RecipientOptionDto, 200, 'page')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listRecipients(
+    @Req() request: AuthenticatedRequest,
     @Param('scope') scope: string,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
@@ -137,33 +217,57 @@ export class NotificationsController {
         message: '请选择角色或用户',
       });
     }
-    const recipients = await this.identity.listAnnouncementRecipients(scope, {
-      keyword: keyword?.trim(),
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
-    });
+    const recipients = await this.inbox.listAnnouncementRecipients(
+      scope,
+      {
+        keyword: keyword?.trim(),
+        page: parsePositiveInt(page, 1, 10_000),
+        pageSize: parsePositiveInt(pageSize, 20, 100),
+      },
+      request.principal!,
+    );
     return { data: recipients };
   }
 
   @RequirePermission('manage', 'Announcement')
   @Get('admin/announcements')
+  @ApiData(AnnouncementDto, 200, 'page')
+  @ApiQuery({ name: 'category', required: false, type: String })
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listAnnouncements(
+    @Req() request: AuthenticatedRequest,
     @Query('category') category?: string,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.identity.listAnnouncements({
-      category: category?.trim() || undefined,
-      keyword: keyword?.trim() || undefined,
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
-    });
+    const result = await this.inbox.listAnnouncements(
+      {
+        category: category?.trim() || undefined,
+        keyword: keyword?.trim() || undefined,
+        page: parsePositiveInt(page, 1, 10_000),
+        pageSize: parsePositiveInt(pageSize, 20, 100),
+      },
+      request.principal!,
+    );
     return { data: result };
   }
 
   @RequirePermission('manage', 'Announcement')
+  @ApiHeader({
+    name: 'X-Operation-Id',
+    required: false,
+    schema: {
+      type: 'string',
+      format: 'uuid',
+      description: 'UUID v4 for retrying the same write.',
+    },
+  })
   @Post('admin/announcements')
+  @ApiData(AnnouncementDto, 201)
+  @ApiBody({ type: PublishAnnouncementDto })
   async publishAnnouncement(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
@@ -220,7 +324,7 @@ export class NotificationsController {
       });
     }
 
-    const created = await this.identity.publishAnnouncement(
+    const created = await this.inbox.publishAnnouncement(
       {
         title,
         content,
@@ -237,11 +341,16 @@ export class NotificationsController {
 
   @RequirePermission('manage', 'Announcement')
   @Delete('admin/announcements/:id')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async deleteAnnouncement(
     @Param('id') id: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    await this.identity.deleteAnnouncement(id, request.principal!);
+    await this.inbox.deleteAnnouncement(id, request.principal!);
     return { data: { deleted: true } };
   }
 }

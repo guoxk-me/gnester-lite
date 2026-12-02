@@ -279,6 +279,7 @@ export class DepartmentsService {
     id: string,
     direction: DepartmentReorderDirection,
     manager?: EntityManager,
+    allowedIds?: readonly string[],
   ): Promise<DepartmentRecord> {
     if (!isUuid(id)) {
       throw new AppError({
@@ -307,6 +308,12 @@ export class DepartmentsService {
       qb.where('dept.parent_id = :parentId', { parentId: target.parentId });
     }
     const siblings = await qb.getMany();
+    if (allowedIds && siblings.some((dept) => !allowedIds.includes(dept.id)))
+      throw new AppError({
+        status: 403,
+        code: 'DATA_SCOPE_DENIED',
+        message: '排序涉及范围外的同级部门',
+      });
     const index = siblings.findIndex((item) => item.id === id);
     if (index === -1) return toRecord(target);
 

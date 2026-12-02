@@ -1,4 +1,12 @@
-import { ApiTags } from '@nestjs/swagger';
+import { ApiData } from '../../openapi/admin-response.js';
+import {
+  CreateRoleDto,
+  PermissionCatalogEntryDto,
+  RoleDto,
+  UpdateRoleDto,
+} from '../../openapi/roles.dto.js';
+import { readRoleScope } from './data-scope.js';
+import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -14,7 +22,7 @@ import {
 import { AppError } from '../../common/app-error.js';
 import { SuperAdminOnly } from '../../common/auth-decorators.js';
 import type { PermissionGrant } from '../access/access.types.js';
-import { IdentityService } from './identity.service.js';
+import { RolesAdminService } from './roles-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 function parsePositiveInt(
@@ -55,21 +63,26 @@ function parsePermissions(raw: unknown): PermissionGrant[] {
 @Controller('api/roles')
 export class RolesController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(RolesAdminService) private readonly roles: RolesAdminService,
   ) {}
 
   @Get('permissions')
+  @ApiData(PermissionCatalogEntryDto, 200, 'array')
   permissionCatalog() {
-    return { data: this.identity.getPermissionCatalog() };
+    return { data: this.roles.getPermissionCatalog() };
   }
 
   @Get()
+  @ApiData(RoleDto, 200, 'page')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async list(
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.identity.listRoles({
+    const result = await this.roles.listRoles({
       keyword,
       page: parsePositiveInt(page, 1, 10_000),
       pageSize: parsePositiveInt(pageSize, 20, 100),
@@ -78,12 +91,15 @@ export class RolesController {
   }
 
   @Get(':id')
+  @ApiData(RoleDto)
   async get(@Param('id') id: string) {
-    const role = await this.identity.getRole(id);
+    const role = await this.roles.getRole(id);
     return { data: role };
   }
 
   @Post()
+  @ApiData(RoleDto, 201)
+  @ApiBody({ type: CreateRoleDto })
   async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input =
       typeof body === 'object' && body !== null
@@ -111,11 +127,12 @@ export class RolesController {
       });
     }
 
-    const created = await this.identity.createRole(
+    const created = await this.roles.createRole(
       {
         code,
         name,
         description,
+        ...readRoleScope(input),
         permissions,
       },
       request.principal,
@@ -124,6 +141,8 @@ export class RolesController {
   }
 
   @Patch(':id')
+  @ApiData(RoleDto)
+  @ApiBody({ type: UpdateRoleDto })
   async update(
     @Param('id') id: string,
     @Body() body: unknown,
@@ -147,11 +166,12 @@ export class RolesController {
       });
     }
 
-    const updated = await this.identity.updateRole(
+    const updated = await this.roles.updateRole(
       id,
       {
         name,
         description,
+        ...readRoleScope(input),
         permissions,
       },
       request.principal,
@@ -160,8 +180,13 @@ export class RolesController {
   }
 
   @Delete(':id')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.identity.deleteRole(id, request.principal);
+    await this.roles.deleteRole(id, request.principal);
     return { data: { deleted: true } };
   }
 }

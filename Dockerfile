@@ -3,7 +3,7 @@
 FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.28.0 --activate
+RUN corepack enable && corepack prepare pnpm@12.11.2 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
@@ -28,6 +28,7 @@ COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/config ./config
 COPY --from=builder --chown=node:node /app/scripts/start-production.mjs ./scripts/start-production.mjs
 
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
 USER node
 EXPOSE 3000
 

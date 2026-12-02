@@ -24,6 +24,8 @@ function toRoleRecord(entity: RoleEntity): RoleRecord {
     id: entity.id,
     code: entity.code,
     name: entity.name,
+    dataScope: entity.dataScope,
+    customDeptIds: entity.customDeptIds,
     description: entity.description,
     isSystem: entity.isSystem,
     permissions: entity.permissions,
@@ -215,6 +217,8 @@ export class AccessService {
       code,
       name,
       description: input.description.trim(),
+      dataScope: input.dataScope ?? 'all',
+      customDeptIds: [...(input.customDeptIds ?? [])],
       isSystem: false,
       permissions,
     });
@@ -259,6 +263,10 @@ export class AccessService {
     }
     entity.name = name;
     entity.description = input.description.trim();
+    if (input.dataScope !== undefined) {
+      entity.dataScope = input.dataScope;
+      entity.customDeptIds = [...(input.customDeptIds ?? [])];
+    }
     entity.permissions = permissions;
     const saved = await repository.save(entity);
     return toRoleRecord(saved);

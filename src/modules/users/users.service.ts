@@ -135,6 +135,8 @@ export class UsersService {
         { kw: `%${keyword}%` },
       );
     }
+    if (query.userIds)
+      qb.andWhere('user.id=ANY(:userIds)', { userIds: query.userIds });
     if (query.enabledOnly) {
       qb.andWhere('user.enabled = true');
     }
@@ -316,6 +318,14 @@ export class UsersService {
     return map;
   }
 
+  async listDepartmentMemberIds(ids: readonly string[]) {
+    const users = await this.repo()
+      .createQueryBuilder('member')
+      .select('member.id', 'id')
+      .where('member.department_id=ANY(:ids)', { ids })
+      .getRawMany<{ id: string }>();
+    return users.map((user) => user.id);
+  }
   async listEnabledUserIds(
     filter?: {
       readonly roleIds?: readonly string[];

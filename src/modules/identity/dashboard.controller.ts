@@ -1,15 +1,20 @@
+import { ApiData } from '../../openapi/admin-response.js';
+import { DashboardDto } from '../../openapi/governance.dto.js';
 import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AppError } from '../../common/app-error.js';
-import { IdentityService } from './identity.service.js';
+import { GovernanceService } from './governance.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 @ApiTags('dashboard')
 @Controller('api/dashboard')
 export class DashboardController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(GovernanceService) private readonly governance: GovernanceService,
   ) {}
-  @Get('overview') async overview(
+  @Get('overview')
+  @ApiData(DashboardDto)
+  @ApiQuery({ name: 'days', required: false, enum: ['7', '30'] })
+  async overview(
     @Query('days') days: string | undefined,
     @Req() request: AuthenticatedRequest,
   ) {
@@ -20,7 +25,7 @@ export class DashboardController {
         message: '统计周期必须是 7 或 30 天',
       });
     return {
-      data: await this.identity.dashboardOverview(
+      data: await this.governance.dashboardOverview(
         request.principal!,
         days === '30' ? 30 : 7,
       ),

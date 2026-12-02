@@ -32,6 +32,11 @@ export class PermissionGrantDto {
 }
 
 export class SessionUserDto {
+  // AI modified: clients receive the role scope and its department selection in the session.
+  @ApiProperty({ enum: ['all', 'dept_and_sub', 'dept', 'self', 'custom'] })
+  dataScope!: string;
+  @ApiProperty({ type: [String] })
+  customDeptIds!: readonly string[];
   @ApiProperty({ type: String })
   id!: string;
   @ApiProperty({ type: String })

@@ -10,3 +10,9 @@ database:
   ssl: false
 # Omitted fields use development debug/pretty and production info/json.
 logging: {}
+# Omit cookieSecure and rateLimit.enabled to use the runtime mode defaults.
+rateLimit:
+  windowMs: 60000
+  loginMax: 20
+  uploadMax: 30
+  writeMax: 120

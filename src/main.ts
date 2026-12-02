@@ -1,3 +1,5 @@
+import { createWriteRateLimiter } from './common/rate-limit.middleware.js';
+import { securityHeaders } from './common/security-headers.middleware.js';
 import { registerImportBodyLimit } from './common/import-body-limit.js';
 import { setupSwagger } from './openapi/swagger.js';
 import { NestFactory } from '@nestjs/core';
@@ -14,6 +16,7 @@ import { registerRequestLogging } from './logging/request-logging.middleware.js'
 let app: NestExpressApplication | undefined;
 let logging: LoggingRuntime | undefined;
 let isStopping = false;
+let shutdownTimeoutMs = 10000;
 let shutdownExitCode = 0;
 function startupFailure(error: unknown): void {
   const fallback = pino(
@@ -45,6 +48,14 @@ async function stop(exitCode: number, signal: string): Promise<void> {
   if (exitCode !== 0) shutdownExitCode = 1;
   if (isStopping) return;
   isStopping = true;
+  // AI modified: bound socket draining and log flushing, including blocked lifecycle hooks.
+  const deadline = setTimeout(() => {
+    process.stderr.write(
+      JSON.stringify({ event: 'shutdown_timeout', signal, shutdownTimeoutMs }) +
+        '\n',
+    );
+    process.exit(1);
+  }, shutdownTimeoutMs).unref();
   try {
     logging?.root.info(
       { event: 'shutdown_started', signal },
@@ -61,10 +72,12 @@ async function stop(exitCode: number, signal: string): Promise<void> {
     shutdownExitCode = 1;
   }
   // AI modified: exit only after Nest cleanup and Pino/pretty flush, including the final lifecycle record.
+  clearTimeout(deadline);
   process.exit(shutdownExitCode);
 }
 try {
   const configuration = readConfiguration({ entry: 'http' });
+  shutdownTimeoutMs = configuration.http.shutdownTimeoutMs;
   logging = new LoggingRuntime(configuration);
   await logging.ready();
   // Unhandled failures outside HTTP must use the same protected output and graceful close path.
@@ -89,7 +102,15 @@ try {
       abortOnError: false,
     },
   );
+  app.disable('x-powered-by');
+  app.set('trust proxy', configuration.http.trustProxy);
   registerRequestLogging(app);
+  app.use(securityHeaders);
+  if (configuration.rateLimit.enabled) {
+    const limiter = createWriteRateLimiter(configuration.rateLimit);
+    app.use(limiter.handle);
+    app.getHttpServer().once('close', limiter.close);
+  }
   registerImportBodyLimit(app);
   setupSwagger(app, configuration.mode);
   process.once('SIGTERM', () => {

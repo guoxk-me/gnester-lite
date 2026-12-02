@@ -1,3 +1,13 @@
+import { NotificationStreamService } from './notification-stream.service.js';
+import { DataScopeService } from './data-scope.service.js';
+import { AuthSessionService } from './auth-session.service.js';
+import { UsersAdminService } from './users-admin.service.js';
+import { RolesAdminService } from './roles-admin.service.js';
+import { DepartmentsAdminService } from './departments-admin.service.js';
+import { DictsAdminService } from './dicts-admin.service.js';
+import { NotificationsAdminService } from './notifications-admin.service.js';
+import { FilesAdminService } from './files-admin.service.js';
+import { GovernanceService } from './governance.service.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AccessModule } from '../access/access.module.js';
@@ -8,6 +18,7 @@ import { FilesModule } from '../files/files.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
+import { SecurityController } from './security.controller.js';
 import { DashboardController } from './dashboard.controller.js';
 import { SettingsController } from './settings.controller.js';
 import { UsersModule } from '../users/users.module.js';
@@ -39,6 +50,7 @@ import { UsersController } from './users.controller.js';
     AuthController,
     SettingsController,
     DashboardController,
+    SecurityController,
     UsersController,
     RolesController,
     AdminSessionsController,
@@ -49,6 +61,16 @@ import { UsersController } from './users.controller.js';
     NotificationsController,
   ],
   providers: [
+    NotificationStreamService,
+    DataScopeService,
+    AuthSessionService,
+    UsersAdminService,
+    RolesAdminService,
+    DepartmentsAdminService,
+    DictsAdminService,
+    NotificationsAdminService,
+    FilesAdminService,
+    GovernanceService,
     IdentityService,
     {
       provide: APP_GUARD,

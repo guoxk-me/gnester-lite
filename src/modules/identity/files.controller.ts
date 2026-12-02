@@ -1,4 +1,14 @@
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiData } from '../../openapi/admin-response.js';
+import { StoredFileDto } from '../../openapi/files.dto.js';
+import {
+  ApiBody,
+  ApiHeader,
+  ApiConsumes,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -21,9 +31,9 @@ import { AppError } from '../../common/app-error.js';
 import {
   AllowMustChangePassword,
   RequirePermission,
-  SkipAuthContext,
+  OptionalAuthContext,
 } from '../../common/auth-decorators.js';
-import { IdentityService } from './identity.service.js';
+import { FilesAdminService } from './files-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 interface UploadedMultipartFile {
@@ -61,9 +71,18 @@ function decodeOriginalName(raw: string): string {
 @Controller('api/files')
 export class FilesController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(FilesAdminService) private readonly fileAdmin: FilesAdminService,
   ) {}
 
+  @ApiHeader({
+    name: 'X-Operation-Id',
+    required: false,
+    schema: {
+      type: 'string',
+      format: 'uuid',
+      description: 'UUID v4 for retrying the same write.',
+    },
+  })
   @Post('upload')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -73,6 +92,18 @@ export class FilesController {
       },
     }),
   )
+  @ApiData(StoredFileDto, 201)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        category: { type: 'string' },
+      },
+    },
+  })
   async upload(
     @UploadedFile() file: UploadedMultipartFile | undefined,
     @Body() body: unknown,
@@ -94,7 +125,7 @@ export class FilesController {
         ? input.category.trim()
         : undefined;
 
-    const uploaded = await this.identity.uploadFile(
+    const uploaded = await this.fileAdmin.uploadFile(
       {
         operationId: readOperationId(request.get('X-Operation-Id')),
         originalName: decodeOriginalName(file.originalname || 'untitled'),
@@ -108,15 +139,33 @@ export class FilesController {
   }
 
   @ApiOperation({ security: [{ session: [] }] })
-  @SkipAuthContext()
+  @ApiHeader({
+    name: 'X-Auth-Context',
+    required: false,
+    description: 'When provided, must match the cookie session.',
+  })
+  @OptionalAuthContext()
   @AllowMustChangePassword()
   @Get(':id/content')
+  @ApiResponse({
+    status: 200,
+    content: {
+      '*/*': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiQuery({ name: 'download', required: false, type: Boolean })
   async content(
     @Param('id') id: string,
+    @Req() request: AuthenticatedRequest,
     @Query('download') download: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { file, stream } = await this.identity.getStoredFileContent(id);
+    const { file, stream } = await this.fileAdmin.getStoredFileContent(
+      id,
+      request.principal!,
+    );
     const isDownload = download === '1' || download === 'true';
     const dispositionType = isDownload ? 'attachment' : 'inline';
     const encodedName = encodeURIComponent(file.originalName);
@@ -128,33 +177,48 @@ export class FilesController {
       'Content-Disposition',
       `${dispositionType}; filename*=UTF-8''${encodedName}`,
     );
-    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.setHeader('Cache-Control', 'private, no-store');
     return new StreamableFile(stream);
   }
 
   @RequirePermission('manage', 'File')
   @Get()
+  @ApiData(StoredFileDto, 200, 'page')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'category', required: false, type: String })
+  @ApiQuery({ name: 'mimePrefix', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async list(
+    @Req() request: AuthenticatedRequest,
     @Query('keyword') keyword?: string,
     @Query('category') category?: string,
     @Query('mimePrefix') mimePrefix?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.identity.listStoredFiles({
-      keyword: keyword?.trim() || undefined,
-      category: category?.trim() || undefined,
-      mimePrefix: mimePrefix?.trim() || undefined,
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
-    });
+    const result = await this.fileAdmin.listStoredFiles(
+      {
+        keyword: keyword?.trim() || undefined,
+        category: category?.trim() || undefined,
+        mimePrefix: mimePrefix?.trim() || undefined,
+        page: parsePositiveInt(page, 1, 10_000),
+        pageSize: parsePositiveInt(pageSize, 20, 100),
+      },
+      request.principal!,
+    );
     return { data: result };
   }
 
   @RequirePermission('manage', 'File')
   @Delete(':id')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.identity.deleteStoredFile(id, request.principal!);
+    await this.fileAdmin.deleteStoredFile(id, request.principal!);
     return { data: { deleted: true } };
   }
 }

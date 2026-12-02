@@ -105,7 +105,17 @@ export const ALLOWED_CUSTOM_PERMISSION_KEYS = new Set(
   PERMISSION_CATALOG.map((item) => item.key),
 );
 
+export const DATA_SCOPES = [
+  'all',
+  'dept_and_sub',
+  'dept',
+  'self',
+  'custom',
+] as const;
+export type DataScope = (typeof DATA_SCOPES)[number];
 export interface RoleRecord {
+  readonly dataScope: DataScope;
+  readonly customDeptIds: readonly string[];
   readonly id: string;
   readonly code: string;
   readonly name: string;
@@ -128,6 +138,8 @@ export interface RoleListResult {
 }
 
 export interface CreateRoleInput {
+  readonly dataScope?: DataScope;
+  readonly customDeptIds?: readonly string[];
   readonly code: string;
   readonly name: string;
   readonly description: string;
@@ -135,6 +147,8 @@ export interface CreateRoleInput {
 }
 
 export interface UpdateRoleInput {
+  readonly dataScope?: DataScope;
+  readonly customDeptIds?: readonly string[];
   readonly name: string;
   readonly description: string;
   readonly permissions: readonly PermissionGrant[];

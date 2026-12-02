@@ -1,4 +1,22 @@
-import { ApiTags } from '@nestjs/swagger';
+import { ApiData } from '../../openapi/admin-response.js';
+import { AdminUserDto } from '../../openapi/users.dto.js';
+import {
+  CreateDepartmentDto,
+  DepartmentDto,
+  DepartmentTreeDto,
+  DepartmentWithLeaderDto,
+  ReorderDepartmentDto,
+  TransferMembersDto,
+  TransferredMembersDto,
+  UpdateDepartmentDto,
+} from '../../openapi/departments.dto.js';
+import {
+  ApiBody,
+  ApiQuery,
+  ApiTags,
+  ApiExtraModels,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -13,7 +31,8 @@ import {
 } from '@nestjs/common';
 import { AppError } from '../../common/app-error.js';
 import { RequirePermission } from '../../common/auth-decorators.js';
-import { IdentityService } from './identity.service.js';
+import { DepartmentsAdminService } from './departments-admin.service.js';
+import { UsersAdminService } from './users-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 function parseSortOrder(raw: unknown): number {
@@ -31,25 +50,38 @@ function parseNullableId(raw: unknown): string | null {
 @Controller('api/departments')
 export class DepartmentsController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(DepartmentsAdminService)
+    private readonly departmentsAdmin: DepartmentsAdminService,
+    @Inject(UsersAdminService) private readonly usersAdmin: UsersAdminService,
   ) {}
 
   @Get('tree')
+  @ApiData(DepartmentTreeDto, 200, 'array')
+  @ApiQuery({ name: 'includeDisabled', required: false, type: Boolean })
   async tree(
     @Query('includeDisabled') includeDisabled: string | undefined,
     @Req() request: AuthenticatedRequest,
   ) {
     const wantsAll = includeDisabled === 'true' || includeDisabled === '1';
     const canReadAll = Boolean(request.ability?.can('read', 'Department'));
-    const nodes = await this.identity.listDepartmentTree({
-      enabledOnly: !(wantsAll && canReadAll),
-    });
+    const nodes = await this.departmentsAdmin.listDepartmentTree(
+      {
+        enabledOnly: !(wantsAll && canReadAll),
+      },
+      request.principal!,
+    );
     return { data: nodes };
   }
 
   @RequirePermission('read', 'Department')
   @Get(':id/users')
+  @ApiData(AdminUserDto, 200, 'page')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'includeChildren', required: false, type: Boolean })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listMembers(
+    @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
     @Query('keyword') keyword?: string,
     @Query('includeChildren') includeChildren?: string,
@@ -63,22 +95,27 @@ export class DepartmentsController {
     const includeSubDepartments =
       includeChildren !== '0' && includeChildren !== 'false';
 
-    const result = await this.identity.listUsers({
-      keyword,
-      departmentId: isAll || isUnassigned ? undefined : id,
-      unassignedOnly: isUnassigned || undefined,
-      includeSubDepartments,
-      page: Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
-      pageSize:
-        Number.isInteger(parsedPageSize) && parsedPageSize >= 1
-          ? Math.min(parsedPageSize, 100)
-          : 20,
-    });
+    const result = await this.usersAdmin.listUsers(
+      {
+        keyword,
+        departmentId: isAll || isUnassigned ? undefined : id,
+        unassignedOnly: isUnassigned || undefined,
+        includeSubDepartments,
+        page: Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
+        pageSize:
+          Number.isInteger(parsedPageSize) && parsedPageSize >= 1
+            ? Math.min(parsedPageSize, 100)
+            : 20,
+      },
+      request.principal!,
+    );
     return { data: result };
   }
 
   @RequirePermission('manage', 'Department')
   @Post('members/transfer')
+  @ApiData(TransferredMembersDto, 201)
+  @ApiBody({ type: TransferMembersDto })
   async transferMembers(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
@@ -92,7 +129,7 @@ export class DepartmentsController {
       : [];
     const targetDepartmentId = parseNullableId(input.targetDepartmentId);
 
-    const result = await this.identity.transferDepartmentMembers(
+    const result = await this.departmentsAdmin.transferDepartmentMembers(
       { userIds, targetDepartmentId },
       request.principal!,
     );
@@ -101,6 +138,8 @@ export class DepartmentsController {
 
   @RequirePermission('manage', 'Department')
   @Post()
+  @ApiData(DepartmentWithLeaderDto, 201)
+  @ApiBody({ type: CreateDepartmentDto })
   async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     const input =
       typeof body === 'object' && body !== null
@@ -134,7 +173,7 @@ export class DepartmentsController {
       });
     }
 
-    const created = await this.identity.createDepartment(
+    const created = await this.departmentsAdmin.createDepartment(
       {
         parentId,
         code,
@@ -152,6 +191,8 @@ export class DepartmentsController {
 
   @RequirePermission('manage', 'Department')
   @Patch(':id/reorder')
+  @ApiData(DepartmentDto)
+  @ApiBody({ type: ReorderDepartmentDto })
   async reorder(
     @Param('id') id: string,
     @Body() body: unknown,
@@ -171,7 +212,7 @@ export class DepartmentsController {
       });
     }
 
-    const updated = await this.identity.reorderDepartment(
+    const updated = await this.departmentsAdmin.reorderDepartment(
       id,
       direction,
       request.principal!,
@@ -181,6 +222,24 @@ export class DepartmentsController {
 
   @RequirePermission('manage', 'Department')
   @Patch(':id')
+  @ApiData(DepartmentWithLeaderDto)
+  @ApiExtraModels(UpdateDepartmentDto)
+  @ApiBody({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(UpdateDepartmentDto) },
+        {
+          type: 'object',
+          required: ['parentId'],
+          additionalProperties: false,
+          description: 'Move without editing department details.',
+          properties: {
+            parentId: { type: 'string', format: 'uuid', nullable: true },
+          },
+        },
+      ],
+    },
+  })
   async update(
     @Param('id') id: string,
     @Body() body: unknown,
@@ -196,7 +255,7 @@ export class DepartmentsController {
       Object.keys(input).length === 1 &&
       (input.parentId === null || parentId !== null)
     ) {
-      const updated = await this.identity.updateDepartment(
+      const updated = await this.departmentsAdmin.updateDepartment(
         id,
         { parentId },
         request.principal!,
@@ -222,7 +281,7 @@ export class DepartmentsController {
       });
     }
 
-    const updated = await this.identity.updateDepartment(
+    const updated = await this.departmentsAdmin.updateDepartment(
       id,
       {
         parentId,
@@ -240,8 +299,13 @@ export class DepartmentsController {
 
   @RequirePermission('manage', 'Department')
   @Delete(':id')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.identity.deleteDepartment(id, request.principal!);
+    await this.departmentsAdmin.deleteDepartment(id, request.principal!);
     return { data: { deleted: true } };
   }
 }

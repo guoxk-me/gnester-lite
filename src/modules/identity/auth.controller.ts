@@ -1,20 +1,30 @@
+import { ApiData } from '../../openapi/admin-response.js';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiOkResponse,
-  ApiBody,
-  ApiBadRequestResponse,
-  ApiUnauthorizedResponse,
-  ApiForbiddenResponse,
-  ApiConflictResponse,
-} from '@nestjs/swagger';
+  ChangePasswordDto,
+  OwnSessionDto,
+  UpdateProfileDto,
+} from '../../openapi/sessions.dto.js';
 import {
   AppErrorResponseDto,
   LoginRequestDto,
-  SessionEnvelopeDto,
-  NullableSessionEnvelopeDto,
   LogoutEnvelopeDto,
+  NullableSessionEnvelopeDto,
+  SessionEnvelopeDto,
+  SessionPayloadDto,
 } from '../../openapi/openapi.dto.js';
+import { AuditLogDto } from '../../openapi/governance.dto.js';
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+
 import {
   Body,
   Controller,
@@ -44,31 +54,32 @@ import {
   SESSION_COOKIE_NAME,
 } from '../../common/tokens.js';
 import type { HttpConfiguration } from '../../config/configuration.js';
-import { IdentityService } from './identity.service.js';
+import { AuthSessionService } from './auth-session.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 @ApiTags('auth')
 @Controller('api/auth')
 export class AuthController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(AuthSessionService) private readonly auth: AuthSessionService,
     @Inject(ConfigService)
     private readonly config: ConfigService<HttpConfiguration, true>,
   ) {}
 
   private isSecureCookie(): boolean {
-    return this.config.get('mode', { infer: true }) === 'production';
+    return this.config.get('http', { infer: true }).cookieSecure;
   }
 
   // AI modified: verification is read-only and scoped to the authenticated owner.
   @Get('write-receipts/:operation/:id')
+  @ApiData({ type: 'boolean' })
   async writeReceipt(
     @Param('operation') operation: string,
     @Param('id') id: string,
     @Req() request: AuthenticatedRequest,
   ) {
     return {
-      data: await this.identity.hasWriteReceipt(
+      data: await this.auth.hasWriteReceipt(
         request.principal!.user.id,
         operation,
         readOperationId(id)!,
@@ -84,13 +95,13 @@ export class AuthController {
     @Req() request: AuthenticatedRequest,
   ): Promise<NullableSessionEnvelopeDto> {
     const cookies = parseCookies(request.headers.cookie);
-    const principal = await this.identity.resolvePrincipal(
+    const principal = await this.auth.resolvePrincipal(
       cookies[SESSION_COOKIE_NAME],
       { touchActivity: false },
     );
     if (!principal) return { data: null };
     return {
-      data: await this.identity.buildSessionPayload(
+      data: await this.auth.buildSessionPayload(
         principal.session,
         principal.user,
         principal.role,
@@ -125,7 +136,7 @@ export class AuthController {
         : '';
     const ipAddress = request.ip ?? '';
 
-    const { payload, created } = await this.identity.login({
+    const { payload, created } = await this.auth.login({
       username,
       password,
       remember,
@@ -153,7 +164,7 @@ export class AuthController {
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LogoutEnvelopeDto> {
-    await this.identity.logoutCurrent(request.principal!);
+    await this.auth.logoutCurrent(request.principal!);
     response.setHeader(
       'Set-Cookie',
       formatClearedSessionCookie(this.isSecureCookie()),
@@ -164,6 +175,8 @@ export class AuthController {
   @AllowMustChangePassword()
   @Post('change-password')
   @HttpCode(200)
+  @ApiData(SessionPayloadDto)
+  @ApiBody({ type: ChangePasswordDto })
   async changePassword(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
@@ -177,7 +190,7 @@ export class AuthController {
       typeof input.currentPassword === 'string' ? input.currentPassword : '';
     const newPassword =
       typeof input.newPassword === 'string' ? input.newPassword : '';
-    const result = await this.identity.changeOwnPassword(request.principal!, {
+    const result = await this.auth.changeOwnPassword(request.principal!, {
       currentPassword,
       newPassword,
     });
@@ -192,6 +205,8 @@ export class AuthController {
   }
 
   @Patch('profile')
+  @ApiData(SessionPayloadDto)
+  @ApiBody({ type: UpdateProfileDto })
   async updateProfile(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
@@ -236,7 +251,7 @@ export class AuthController {
         fieldErrors: { email: '请输入有效的邮箱地址' },
       });
     }
-    const payload = await this.identity.updateOwnProfile(request.principal!, {
+    const payload = await this.auth.updateOwnProfile(request.principal!, {
       displayName,
       email,
       avatarUrl,
@@ -245,6 +260,9 @@ export class AuthController {
   }
 
   @Get('activity')
+  @ApiData(AuditLogDto, 200, 'page')
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listOwnActivity(
     @Req() request: AuthenticatedRequest,
     @Query('page') page?: string,
@@ -252,7 +270,7 @@ export class AuthController {
   ) {
     const parsedPage = Number(page);
     const parsedPageSize = Number(pageSize);
-    const result = await this.identity.listOwnActivity(request.principal!, {
+    const result = await this.auth.listOwnActivity(request.principal!, {
       page: Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
       pageSize:
         Number.isInteger(parsedPageSize) && parsedPageSize >= 1
@@ -263,25 +281,34 @@ export class AuthController {
   }
 
   @Get('sessions')
+  @ApiData(OwnSessionDto, 200, 'page')
   async listSessions(@Req() request: AuthenticatedRequest) {
-    const records = await this.identity.listOwnSessions(request.principal!);
+    const records = await this.auth.listOwnSessions(request.principal!);
     return { data: { records, total: records.length } };
   }
 
   @Delete('sessions/others')
+  @ApiData({
+    type: 'object',
+    required: ['revokedCount'],
+    properties: { revokedCount: { type: 'integer' } },
+  })
   async revokeOtherSessions(@Req() request: AuthenticatedRequest) {
-    const count = await this.identity.revokeOtherOwnSessions(
-      request.principal!,
-    );
+    const count = await this.auth.revokeOtherOwnSessions(request.principal!);
     return { data: { revokedCount: count } };
   }
 
   @Delete('sessions')
+  @ApiData({
+    type: 'object',
+    required: ['revokedCount'],
+    properties: { revokedCount: { type: 'integer' } },
+  })
   async revokeAllSessions(
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const count = await this.identity.revokeAllOwnSessions(request.principal!);
+    const count = await this.auth.revokeAllOwnSessions(request.principal!);
     response.setHeader(
       'Set-Cookie',
       formatClearedSessionCookie(this.isSecureCookie()),
@@ -290,12 +317,17 @@ export class AuthController {
   }
 
   @Delete('sessions/:id')
+  @ApiData({
+    type: 'object',
+    required: ['revoked'],
+    properties: { revoked: { type: 'boolean' } },
+  })
   async revokeSession(
     @Param('id') id: string,
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.identity.revokeOwnSession(request.principal!, id);
+    await this.auth.revokeOwnSession(request.principal!, id);
     if (id === request.principal!.session.id) {
       response.setHeader(
         'Set-Cookie',

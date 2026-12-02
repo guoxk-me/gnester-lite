@@ -18,6 +18,7 @@ export interface UserAuthRecord extends UserRecord {
 }
 
 export interface UserListQuery {
+  readonly userIds?: readonly string[];
   readonly keyword?: string;
   readonly enabledOnly?: boolean;
   readonly roleId?: string;

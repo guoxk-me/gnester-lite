@@ -1,3 +1,5 @@
+import { S3Client } from '@aws-sdk/client-s3';
+import { S3StorageDriver } from './s3.driver.js';
 import { completeWrite } from '../../common/complete-write.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
@@ -71,7 +73,10 @@ function toDto(entity: StoredFileEntity): StoredFileDto {
 @Injectable()
 export class FilesService {
   private readonly storage: StorageConfiguration;
-  private readonly driver: StorageDriver;
+  private readonly uploadDriver: StorageDriver;
+  private readonly local: LocalDiskStorageDriver;
+  private readonly s3?: S3StorageDriver;
+  private readonly s3Client?: S3Client;
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
@@ -79,7 +84,36 @@ export class FilesService {
     configService: ConfigService<HttpConfiguration, true>,
   ) {
     this.storage = configService.get('storage', { infer: true });
-    this.driver = new LocalDiskStorageDriver(this.storage.localDir);
+    this.local = new LocalDiskStorageDriver(this.storage.localDir);
+    const connection = this.storage.s3;
+    if (connection) {
+      this.s3Client = new S3Client({
+        credentials: {
+          accessKeyId: connection.accessKeyId,
+          secretAccessKey: connection.secretAccessKey,
+        },
+        region: connection.region,
+        endpoint: connection.endpoint,
+        forcePathStyle: connection.forcePathStyle,
+      });
+      this.s3 = new S3StorageDriver(this.s3Client, connection.bucket);
+    }
+    this.uploadDriver = this.driverFor(this.storage.driver);
+  }
+
+  onModuleDestroy() {
+    this.s3Client?.destroy();
+  }
+
+  private driverFor(name: string): StorageDriver {
+    // AI modified: the row identifies where its bytes live, including after the default changes.
+    if (name === 'local') return this.local;
+    if (name === 's3' && this.s3) return this.s3;
+    throw new AppError({
+      status: 503,
+      code: 'FILE_STORAGE_UNAVAILABLE',
+      message: '文件存储服务暂不可用',
+    });
   }
 
   private repo(manager?: EntityManager): Repository<StoredFileEntity> {
@@ -142,10 +176,10 @@ export class FilesService {
             return existing ? toDto(existing) : null;
           },
           async () => {
-            await this.driver.put(storageKey, input.buffer);
+            await this.uploadDriver.put(storageKey, input.buffer, mimeType);
             hasWrittenFile = true;
             const entity = repository.create({
-              storageDriver: this.driver.name,
+              storageDriver: this.uploadDriver.name,
               storageKey,
               originalName: input.originalName.slice(0, 255) || 'untitled',
               mimeType,
@@ -161,15 +195,20 @@ export class FilesService {
         );
       } catch (error) {
         if (hasWrittenFile)
-          await this.driver.delete(storageKey).catch(() => undefined);
+          await this.uploadDriver.delete(storageKey).catch(() => undefined);
         throw error;
       }
     });
     return completed.saved;
   }
 
-  async listFiles(query: StoredFileListQuery): Promise<StoredFileListResult> {
+  async listFiles(
+    query: StoredFileListQuery,
+    allowedIds?: readonly string[],
+  ): Promise<StoredFileListResult> {
     const qb = this.repo().createQueryBuilder('file');
+    if (allowedIds)
+      qb.andWhere('file.uploader_id=ANY(:allowedIds)', { allowedIds });
 
     const keyword = query.keyword?.trim();
     if (keyword) {
@@ -218,7 +257,10 @@ export class FilesService {
     }
   }
 
-  async getFileContent(id: string): Promise<StoredFileContentResult> {
+  async getFileContent(
+    id: string,
+    allowedIds?: readonly string[],
+  ): Promise<StoredFileContentResult> {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
@@ -234,13 +276,27 @@ export class FilesService {
         message: '文件不存在',
       });
     }
+    if (
+      allowedIds &&
+      (!entity.uploaderId || !allowedIds.includes(entity.uploaderId))
+    )
+      throw new AppError({
+        status: 403,
+        code: 'DATA_SCOPE_DENIED',
+        message: '无权访问此文件',
+      });
     return {
       file: toDto(entity),
-      stream: this.driver.getStream(entity.storageKey),
+      stream: await this.driverFor(entity.storageDriver).getStream(
+        entity.storageKey,
+      ),
     };
   }
 
-  async deleteFile(id: string): Promise<StoredFileDto> {
+  async deleteFile(
+    id: string,
+    allowedIds?: readonly string[],
+  ): Promise<StoredFileDto> {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
@@ -256,8 +312,18 @@ export class FilesService {
         message: '文件不存在',
       });
     }
+    if (
+      allowedIds &&
+      (!entity.uploaderId || !allowedIds.includes(entity.uploaderId))
+    )
+      throw new AppError({
+        status: 403,
+        code: 'DATA_SCOPE_DENIED',
+        message: '无权访问此文件',
+      });
+    // AI modified: a transient store failure must leave metadata available for a retry.
+    await this.driverFor(entity.storageDriver).delete(entity.storageKey);
     await this.repo().delete({ id });
-    await this.driver.delete(entity.storageKey).catch(() => undefined);
     return toDto(entity);
   }
 }

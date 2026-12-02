@@ -164,3 +164,64 @@ describe('Logging configuration', () => {
     );
   });
 });
+
+describe('HTTP deployment and S3 configuration', () => {
+  it('uses mode-specific cookie and request-limit defaults', () => {
+    expect(read().rateLimit.enabled).toBe(false);
+    const production = read({ NODE_ENV: 'production' });
+    expect(production.http).toMatchObject({
+      cookieSecure: true,
+      trustProxy: false,
+      shutdownTimeoutMs: 10000,
+    });
+    expect(production.rateLimit.enabled).toBe(true);
+    expect(
+      read({ NODE_ENV: 'production', COOKIE_SECURE: 'false' }).http
+        .cookieSecure,
+    ).toBe(false);
+    expect(read({ TRUST_PROXY: '1' }).http.trustProxy).toBe(1);
+    expect(read({ TRUST_PROXY: 'true' }).http.trustProxy).toBe(true);
+  });
+  it.each([
+    ['TRUST_PROXY', '0'],
+    ['TRUST_PROXY', '11'],
+    ['COOKIE_SECURE', 'yes'],
+    ['SHUTDOWN_TIMEOUT_MS', '999'],
+    ['SHUTDOWN_TIMEOUT_MS', '120001'],
+    ['RATE_LIMIT_ENABLED', ''],
+    ['RATE_LIMIT_WINDOW_MS', '1.2'],
+    ['RATE_LIMIT_LOGIN_MAX', '-1'],
+    ['RATE_LIMIT_UPLOAD_MAX', '0'],
+    ['RATE_LIMIT_WRITE_MAX', ''],
+  ])('rejects invalid %s', (key, input) => {
+    expect(() => read({ [key]: input })).toThrow(key);
+  });
+  it('allows nonsecret S3 defaults and requires credentials from the environment', () => {
+    writeFileSync(
+      join(rootDirectory, 'config/default.yaml'),
+      base +
+        'storage: {driver: s3, s3: {bucket: images, region: us-east-1, endpoint: "http://minio:9000", forcePathStyle: true}}',
+    );
+    expect(() => read()).toThrow('STORAGE_S3_ACCESS_KEY_ID');
+    const credentials = {
+      STORAGE_S3_ACCESS_KEY_ID: 'key',
+      STORAGE_S3_SECRET_ACCESS_KEY: secret,
+    };
+    expect(read(credentials).storage.s3).toMatchObject({
+      bucket: 'images',
+      region: 'us-east-1',
+      forcePathStyle: true,
+    });
+    expect(
+      read({ ...credentials, STORAGE_DRIVER: 'local' }).storage.s3?.bucket,
+    ).toBe('images');
+    expect(() =>
+      read({ ...credentials, STORAGE_S3_ENDPOINT: 'file:///tmp/test' }),
+    ).toThrow('STORAGE_S3_ENDPOINT');
+    writeFileSync(
+      join(rootDirectory, 'config/default.yaml'),
+      base + 'storage: {s3: {secretAccessKey: secret}}',
+    );
+    expect(() => read(credentials)).toThrow('storage.s3');
+  });
+});

@@ -10,17 +10,18 @@ import {
   ALLOW_MUST_CHANGE_PASSWORD_KEY,
   IS_PUBLIC_KEY,
   REQUIRED_PERMISSION_KEY,
-  SKIP_AUTH_CONTEXT_KEY,
+  AUTH_CONTEXT_MODE_KEY,
   SUPER_ADMIN_ONLY_KEY,
   SKIP_SESSION_ACTIVITY_KEY,
   type PermissionRequirement,
+  type AuthContextMode,
 } from '../../common/auth-decorators.js';
 import {
   AUTH_CONTEXT_HEADER,
   parseCookies,
   SESSION_COOKIE_NAME,
 } from '../../common/tokens.js';
-import { IdentityService } from './identity.service.js';
+import { AuthSessionService } from './auth-session.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -62,7 +63,7 @@ function assertSameOriginCsrf(request: AuthenticatedRequest): void {
 export class IdentityGuard implements CanActivate {
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(AuthSessionService) private readonly auth: AuthSessionService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -78,7 +79,7 @@ export class IdentityGuard implements CanActivate {
 
     const cookies = parseCookies(request.headers.cookie);
     const rawToken = cookies[SESSION_COOKIE_NAME];
-    const principal = await this.identity.resolvePrincipal(rawToken, {
+    const principal = await this.auth.resolvePrincipal(rawToken, {
       touchActivity: !this.reflector.getAllAndOverride<boolean>(
         SKIP_SESSION_ACTIVITY_KEY,
         targets,
@@ -92,12 +93,15 @@ export class IdentityGuard implements CanActivate {
       });
     }
 
-    const skipAuthContext = this.reflector.getAllAndOverride<boolean>(
-      SKIP_AUTH_CONTEXT_KEY,
+    const contextMode = this.reflector.getAllAndOverride<AuthContextMode>(
+      AUTH_CONTEXT_MODE_KEY,
       targets,
     );
-    if (!skipAuthContext) {
-      const headerValue = request.headers[AUTH_CONTEXT_HEADER];
+    const headerValue = request.headers[AUTH_CONTEXT_HEADER];
+    if (
+      contextMode !== 'skip' &&
+      (contextMode !== 'optional' || headerValue !== undefined)
+    ) {
       const supplied =
         typeof headerValue === 'string' ? headerValue.trim() : '';
       if (!supplied || supplied !== principal.session.authContext) {
@@ -134,7 +138,7 @@ export class IdentityGuard implements CanActivate {
       });
     }
 
-    const ability = this.identity.createAbilityForPrincipal(principal);
+    const ability = this.auth.createAbilityForPrincipal(principal);
 
     const requiredPermission =
       this.reflector.getAllAndOverride<PermissionRequirement>(

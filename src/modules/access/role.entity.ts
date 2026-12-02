@@ -5,7 +5,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import type { PermissionGrant } from './access.types.js';
+import type { DataScope, PermissionGrant } from './access.types.js';
 
 @Entity({ name: 'roles' })
 export class RoleEntity {
@@ -27,6 +27,14 @@ export class RoleEntity {
   @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
   permissions!: PermissionGrant[];
 
+  @Column({ name: 'data_scope', type: 'varchar', length: 24, default: 'all' })
+  dataScope!: DataScope;
+  @Column({
+    name: 'custom_dept_ids',
+    type: 'jsonb',
+    default: () => "'[]'::jsonb",
+  })
+  customDeptIds!: string[];
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 

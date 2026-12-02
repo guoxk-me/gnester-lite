@@ -252,6 +252,7 @@ export function checkBoundaries(root, entityFiles = registeredEntities) {
               'src/database/database.module.ts',
               'src/database/data-source.ts',
               'src/database/database.config.spec.ts',
+              'src/commands/maintenance-cleanup.ts',
               'test/integration/database.integration-spec.ts',
               'test/integration/identity.integration-spec.ts',
               'test/fixtures/migration-data-source.ts',

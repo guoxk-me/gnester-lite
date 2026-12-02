@@ -19,9 +19,9 @@ export const FILE_CATEGORIES = ['general', 'image', 'document'] as const;
 export type FileCategory = (typeof FILE_CATEGORIES)[number];
 
 export interface StorageDriver {
-  readonly name: 'local';
-  put(key: string, buffer: Buffer): Promise<void>;
-  getStream(key: string): Readable;
+  readonly name: 'local' | 's3';
+  put(key: string, buffer: Buffer, mimeType: string): Promise<void>;
+  getStream(key: string): Promise<Readable>;
   delete(key: string): Promise<void>;
 }
 

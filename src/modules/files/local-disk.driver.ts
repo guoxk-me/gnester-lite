@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { AppError } from '../../common/app-error.js';
+import { mkdir, open, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { StorageDriver } from './files.types.js';
@@ -29,9 +29,20 @@ export class LocalDiskStorageDriver implements StorageDriver {
     await writeFile(targetPath, buffer);
   }
 
-  getStream(key: string): Readable {
-    const targetPath = this.resolveSafePath(key);
-    return createReadStream(targetPath);
+  async getStream(key: string): Promise<Readable> {
+    try {
+      // AI modified: detect missing content before sending response headers.
+      const file = await open(this.resolveSafePath(key), 'r');
+      return file.createReadStream();
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+        throw new AppError({
+          status: 404,
+          code: 'FILE_NOT_FOUND',
+          message: '文件内容不存在',
+        });
+      throw error;
+    }
   }
 
   async delete(key: string): Promise<void> {

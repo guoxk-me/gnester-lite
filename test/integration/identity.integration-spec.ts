@@ -8,6 +8,8 @@ import { DataSource } from 'typeorm';
 import { registerImportBodyLimit } from '../../src/common/import-body-limit.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
+import { AddReceiptCreationTime1764800000000 } from '../../src/database/migrations/1764800000000-AddReceiptCreationTime.js';
+import { cleanExpiredRecords } from '../../src/database/maintenance.js';
 import { InitIdentitySchema1764250000000 } from '../../src/database/migrations/1764250000000-InitIdentitySchema.js';
 import { CreateAuditLogsTable1764300000000 } from '../../src/database/migrations/1764300000000-CreateAuditLogsTable.js';
 import { CreateDictsTables1764350000000 } from '../../src/database/migrations/1764350000000-CreateDictsTables.js';
@@ -17,6 +19,7 @@ import { CreateDepartmentsAndUserDept1764500000000 } from '../../src/database/mi
 import { AddUserAvatarUrl1764550000000 } from '../../src/database/migrations/1764550000000-AddUserAvatarUrl.js';
 import { AddDepartmentLeaderUserId1764600000000 } from '../../src/database/migrations/1764600000000-AddDepartmentLeaderUserId.js';
 import { CreateCompletedWrites1764650000000 } from '../../src/database/migrations/1764650000000-CreateCompletedWrites.js';
+import { AddRoleDataScope1764750000000 } from '../../src/database/migrations/1764750000000-AddRoleDataScope.js';
 import { CreateSystemSettingsTable1764700000000 } from '../../src/database/migrations/1764700000000-CreateSystemSettingsTable.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
@@ -62,6 +65,8 @@ beforeAll(async () => {
       AddDepartmentLeaderUserId1764600000000,
       CreateCompletedWrites1764650000000,
       CreateSystemSettingsTable1764700000000,
+      AddRoleDataScope1764750000000,
+      AddReceiptCreationTime1764800000000,
     ],
   });
   await migrationConnection.initialize();
@@ -198,6 +203,7 @@ describe('Identity real-PostgreSQL integration', () => {
     ).body.data;
     expect(publicSite.siteName).toBe('Operations');
     expect(publicSite.security).toBeUndefined();
+    expect(publicSite.upload).toEqual(bundle.settings.upload);
     const overview = (
       await request(http)
         .get('/api/dashboard/overview?days=30')
@@ -320,6 +326,25 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('Host', adminHeaders.Host)
       .send(credentials)
       .expect(429);
+    const locks = (
+      await request(http)
+        .get('/api/security/login-overview')
+        .set(adminHeaders)
+        .expect(200)
+    ).body.data;
+    expect(locks.accounts).toContainEqual(
+      expect.objectContaining({ userId: imported.id, locked: true }),
+    );
+    await request(http)
+      .post('/api/security/login-locks/' + imported.id + '/unlock')
+      .set(adminHeaders)
+      .expect(201);
+    await request(http)
+      .post('/api/auth/login')
+      .set('Origin', adminHeaders.Origin)
+      .set('Host', adminHeaders.Host)
+      .send(credentials)
+      .expect(200);
     await request(http)
       .post('/api/files/upload')
       .set(adminHeaders)
@@ -399,6 +424,10 @@ describe('Identity real-PostgreSQL integration', () => {
       Cookie: memberCookie2,
       'X-Auth-Context': memberCtx2,
     };
+    await request(http)
+      .post('/api/security/login-locks/' + memberId + '/unlock')
+      .set(memberHeaders)
+      .expect(403);
     await request(http)
       .post('/api/users/import')
       .set(memberHeaders)
@@ -755,6 +784,16 @@ describe('Identity real-PostgreSQL integration', () => {
       .expect(200);
     expect(downloadedRes.headers['x-content-type-options']).toBe('nosniff');
     expect(downloadedRes.text).toBe('hello storage world');
+    // AI modified: an explicit app context still protects a file preview if another tab switches accounts.
+    const fileContent = () =>
+      request(http)
+        .get('/api/files/' + uploadedFileId + '/content')
+        .set('Cookie', memberCookie2);
+    await fileContent()
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('AUTH_CONTEXT_MISMATCH'));
+    await fileContent().set('X-Auth-Context', memberCtx2).expect(200);
 
     // Member updates own profile with valid in-app avatarUrl and queries own activity
     await request(http)
@@ -811,6 +850,11 @@ describe('Identity real-PostgreSQL integration', () => {
     expect(updatedProfileRes.body.data.user.avatarUrl).toBe(
       avatar.body.data.url,
     );
+    await request(http)
+      .get(avatar.body.data.url)
+      .set('Cookie', memberCookie2)
+      .expect(200)
+      .expect('Content-Type', /image\/gif/);
 
     const memberActivityRes = await request(http)
       .get('/api/auth/activity?page=1&pageSize=10')
@@ -1207,4 +1251,386 @@ describe('Identity real-PostgreSQL integration', () => {
       .expect(200);
     expect(afterLogout.body.data).toBeNull();
   });
+  it('enforces all five scopes on the four protected resources', async () => {
+    const server = application!.getHttpServer(),
+      identity = application!.get(IdentityService);
+    const origin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
+    const init = await identity.initializeSuperAdmin();
+    const adminTemp = init.created
+      ? init
+      : await identity.recoverSuperAdmin('admin');
+    async function signIn(username: string, password: string) {
+      const login = await request(server)
+        .post('/api/auth/login')
+        .set(origin)
+        .send({ username, password, remember: false })
+        .expect(200);
+      const headers = {
+        ...origin,
+        Cookie: extractCookies(login.headers['set-cookie']),
+        'X-Auth-Context': String(login.body.data.authContext),
+      };
+      const changed = await request(server)
+        .post('/api/auth/change-password')
+        .set(headers)
+        .send({
+          currentPassword: password,
+          newPassword: 'ScopeTest9' + randomBytes(12).toString('hex'),
+        })
+        .expect(200);
+      return {
+        ...origin,
+        Cookie: extractCookies(changed.headers['set-cookie']),
+        'X-Auth-Context': String(changed.body.data.authContext),
+      };
+    }
+    const admin = await signIn('admin', adminTemp.temporaryPassword!);
+    const permissions = [
+      'read:Department',
+      'manage:Department',
+      'read:AuditLog',
+      'manage:File',
+      'manage:Announcement',
+    ];
+    const role = (
+      await request(server)
+        .post('/api/roles')
+        .set(admin)
+        .send({ code: 'scope_tester', name: '范围测试', permissions })
+        .expect(201)
+    ).body.data;
+    async function department(
+      code: string,
+      parentId: string | null = null,
+    ): Promise<string> {
+      return (
+        await request(server)
+          .post('/api/departments')
+          .set(admin)
+          .send({ code, name: code, parentId, sortOrder: 10, enabled: true })
+          .expect(201)
+      ).body.data.id;
+    }
+    const parent = await department('scope_parent'),
+      child = await department('scope_child', parent),
+      other = await department('scope_other');
+    async function seed(username: string, departmentId: string) {
+      const created = (
+        await request(server)
+          .post('/api/users')
+          .set(admin)
+          .send({
+            username,
+            displayName: username,
+            roleId: role.id,
+            departmentId,
+            enabled: true,
+          })
+          .expect(201)
+      ).body.data;
+      const headers = await signIn(username, created.temporaryPassword);
+      const file = (
+        await request(server)
+          .post('/api/files/upload')
+          .set(headers)
+          .attach('file', Buffer.from(username), {
+            filename: username + '.txt',
+            contentType: 'text/plain',
+          })
+          .expect(201)
+      ).body.data;
+      const post = (
+        await request(server)
+          .post('/api/admin/announcements')
+          .set(headers)
+          .send({
+            title: username,
+            content: username,
+            category: 'announcement',
+            targetScope: 'users',
+            targetIds: [created.user.id],
+          })
+          .expect(201)
+      ).body.data;
+      return {
+        headers,
+        id: String(created.user.id),
+        file: String(file.id),
+        post: String(post.id),
+      };
+    }
+    const member = await seed('scope.member', parent),
+      peer = await seed('scope.peer', parent),
+      sub = await seed('scope.child', child),
+      outside = await seed('scope.other', other);
+    const all = [member, peer, sub, outside];
+    await request(server)
+      .get('/api/notifications/stream')
+      .query({ authContext: peer.headers['X-Auth-Context'] })
+      .set('Cookie', member.headers.Cookie)
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('AUTH_CONTEXT_MISMATCH'));
+    await request(server).get('/api/notifications/stream').expect(401);
+    const configure = async (mode: string, ids: string[] = []) =>
+      request(server)
+        .patch('/api/roles/' + role.id)
+        .set(admin)
+        .send({
+          name: '范围测试',
+          permissions,
+          dataScope: mode,
+          customDeptIds: ids,
+        })
+        .expect(200);
+    const get = async (path: string) =>
+      (
+        await request(server)
+          .get('/api/' + path)
+          .set(member.headers)
+          .expect(200)
+      ).body.data;
+    interface Branch {
+      id: string;
+      children: Branch[];
+    }
+    const flatten = (nodes: Branch[]): string[] =>
+      nodes.flatMap((n) => [n.id, ...flatten(n.children)]);
+    for (const [mode, visible, depts] of [
+      ['all', all, [parent, child, other]],
+      ['dept_and_sub', [member, peer, sub], [parent, child]],
+      ['dept', [member, peer], [parent]],
+      ['self', [member], [parent]],
+      ['custom', [member, outside], [other]],
+    ] as const) {
+      await configure(mode, mode === 'custom' ? [other] : []);
+      const tree = flatten(await get('departments/tree'));
+      for (const d of [parent, child, other])
+        expect(tree.includes(d)).toBe((depts as readonly string[]).includes(d));
+      const paths = [
+        'files',
+        'admin/announcements',
+        'audit-logs?action=auth.login',
+        'admin/announcements/recipients/users',
+        'departments/all/users',
+      ];
+      const records = await Promise.all(
+        paths.map((path) =>
+          get(path + (path.includes('?') ? '&' : '?') + 'pageSize=100'),
+        ),
+      );
+      const exported = await request(server)
+        .get(
+          '/api/audit-logs/export?action=auth.login&keyword=scope.&pageSize=1',
+        )
+        .set(member.headers)
+        .expect(200)
+        .expect('Content-Type', /text\/csv/)
+        .expect('X-Export-Truncated', 'false');
+      for (const account of all) {
+        const allowed = visible.some((v) => v.id === account.id);
+        expect(exported.text.includes(account.id)).toBe(allowed);
+        for (const [idx, key, id] of [
+          [0, 'id', account.file],
+          [1, 'id', account.post],
+          [2, 'actorUserId', account.id],
+          [3, 'value', account.id],
+          [4, 'id', account.id],
+        ] as const)
+          expect(
+            records[idx].records.some(
+              (row: Record<string, string>) => row[key] === id,
+            ),
+          ).toBe(allowed);
+        if (!allowed)
+          for (const path of [
+            'files/' + account.file,
+            'admin/announcements/' + account.post,
+          ])
+            await request(server)
+              .delete('/api/' + path)
+              .set(member.headers)
+              .expect(403);
+        await request(server)
+          .get('/api/files/' + account.file + '/content')
+          .set(member.headers)
+          .expect(allowed ? 200 : 403);
+      }
+      expect((await get('auth/session')).user.dataScope).toBe(mode);
+    }
+    await configure('self');
+    // AI modified: verify the export limit and spreadsheet escaping together against real stored records.
+    await application!.get(DataSource).query(
+      `INSERT INTO audit_logs (actor_user_id, actor_username, action, target_type, target_label, status)
+        SELECT $1, 'scope.member', 'auth.login','csv_limit',' =1,"csv_limit"','success' FROM generate_series(1,5001)`,
+      [member.id],
+    );
+    const capped = await request(server)
+      .get('/api/audit-logs/export?keyword=csv_limit')
+      .set(member.headers)
+      .expect(200)
+      .expect('X-Export-Truncated', 'true');
+    expect(
+      capped.text
+        .replace(/^\uFEFF/, '')
+        .trimEnd()
+        .split('\r\n'),
+    ).toHaveLength(5001);
+    expect(capped.text).toContain(`"' =1,""csv_limit"""`);
+    expect(
+      (await get('audit-logs?action=audit.exported')).records[0].detail,
+    ).toEqual({ records: 5000, truncated: true });
+    await request(server)
+      .post('/api/departments')
+      .set(member.headers)
+      .send({ name: 'restricted', code: 'restricted', parentId: parent })
+      .expect(403);
+    const retired = await department('scope_retired');
+    await configure('custom', [retired]);
+    await request(server)
+      .delete('/api/departments/' + retired)
+      .set(admin)
+      .expect(200);
+    expect((await get('auth/session')).user.dataScope).toBe('self');
+    await configure('dept');
+    await request(server)
+      .post('/api/departments/members/transfer')
+      .set(admin)
+      .send({ userIds: [member.id], targetDepartmentId: null })
+      .expect(201);
+    expect((await get('auth/session')).user.dataScope).toBe('self');
+    // AI modified: a live SSE response must never extend or outlive the actual browser session.
+    const db = application!.get(DataSource);
+    const context = member.headers['X-Auth-Context'];
+    await db.query(
+      "UPDATE sessions SET last_active_at=now()-interval '10 minutes' WHERE auth_context=$1",
+      [context],
+    );
+    const sessionTimes = () =>
+      db.query(
+        'SELECT last_active_at, idle_expires_at FROM sessions WHERE auth_context=$1',
+        [context],
+      );
+    const beforeStream = await sessionTimes();
+    await application!.listen(0, '127.0.0.1');
+    const eventUrl = new URL(
+      '/api/notifications/stream',
+      await application!.getUrl(),
+    );
+    eventUrl.searchParams.set('authContext', context);
+    const connection = await fetch(eventUrl, {
+      headers: { Cookie: member.headers.Cookie },
+      signal: AbortSignal.timeout(8000),
+    });
+    expect(connection.status).toBe(200);
+    expect(connection.headers.get('content-type')).toContain(
+      'text/event-stream',
+    );
+    const frames = connection.body!.getReader();
+    async function readFrame() {
+      let block = '';
+      const decoder = new TextDecoder();
+      while (!block.includes('data:') || !block.endsWith('\n\n')) {
+        const chunk = await frames.read();
+        if (chunk.done)
+          throw new Error(
+            'Notification stream closed before sending the expected frame',
+          );
+        block += decoder.decode(chunk.value, { stream: true });
+      }
+      return block;
+    }
+    const publish = (title: string) =>
+      request(server)
+        .post('/api/admin/announcements')
+        .set(admin)
+        .send({
+          title,
+          content: title,
+          targetScope: 'users',
+          targetIds: [member.id],
+        })
+        .expect(201);
+    try {
+      expect(await readFrame()).toContain('event: unread_updated');
+      await publish('SSE live delivery');
+      expect(await readFrame()).toContain('SSE live delivery');
+      await request(server)
+        .get('/api/notifications')
+        .set(member.headers)
+        .expect(200);
+      await request(server)
+        .get('/api/notifications/unread-count')
+        .set(member.headers)
+        .expect(200);
+      expect(await sessionTimes()).toEqual(beforeStream);
+      await request(server)
+        .post('/api/notifications/read-all')
+        .set(member.headers)
+        .expect(201);
+      expect(await readFrame()).toContain('"unreadCount":0');
+      expect(await sessionTimes()).not.toEqual(beforeStream);
+      await db.query(
+        'UPDATE sessions SET revoked_at=now() WHERE auth_context=$1',
+        [context],
+      );
+      await publish('After session revocation');
+      expect((await frames.read()).done).toBe(true);
+    } finally {
+      await frames.cancel();
+    }
+  }, 60000);
+});
+
+it('keeps recent receipts and audits and can preview and retry cleanup', async () => {
+  const db = application!.get(DataSource);
+  await application!.get(IdentityService).initializeSuperAdmin();
+  // AI modified: expiration and revocation each end a session; recent and active sessions must survive cleanup.
+  await db.query(`INSERT INTO sessions (user_id, token_hash, auth_context, idle_expires_at, absolute_expires_at, revoked_at, last_active_at)
+    SELECT u.id, gen_random_uuid()::text, 'retention-fixture', now()+expired.idle, now()+expired.absolute, now()+expired.revoked, now()
+    FROM (SELECT id FROM users LIMIT 1) u
+    CROSS JOIN (VALUES
+      (interval '-8 days', interval '2 days', NULL::interval),
+      (interval '2 days', interval '-8 days', NULL::interval),
+      (interval '2 days', interval '2 days', interval '-8 days'),
+      (interval '2 days', interval '2 days', interval '-1 day'),
+      (interval '2 days', interval '2 days', NULL::interval)
+    ) AS expired(idle, absolute, revoked)`);
+  const accountId = randomUUID();
+  await db.query(
+    `INSERT INTO completed_writes (account_id, operation, operation_id, fingerprint, resource_id, created_at)
+      VALUES ($1, 'upload-file', $2, 'old', $3, now() - interval '8 days'),
+             ($1, 'upload-file', $4, 'recent', $3, now())`,
+    [accountId, randomUUID(), randomUUID(), randomUUID()],
+  );
+  await db.query(`INSERT INTO audit_logs (actor_username, action, target_type, created_at)
+      VALUES ('maintenance-test', 'auth.login', 'user', now() - interval '8 days')`);
+  const policy = { sessionsDays: 7, writesDays: 7, auditDays: 0, dryRun: true };
+  expect(await cleanExpiredRecords(db, policy)).toMatchObject({
+    sessions: 3,
+    completed_writes: 1,
+    audit_logs: 0,
+  });
+  expect(
+    await cleanExpiredRecords(db, { ...policy, dryRun: false }),
+  ).toMatchObject({ sessions: 3, completed_writes: 1, audit_logs: 0 });
+  expect(
+    await cleanExpiredRecords(db, { ...policy, dryRun: false }),
+  ).toMatchObject({ sessions: 0, completed_writes: 0, audit_logs: 0 });
+  expect(
+    await db.query(
+      "SELECT count(*)::int AS remaining FROM sessions WHERE auth_context='retention-fixture'",
+    ),
+  ).toEqual([{ remaining: 2 }]);
+  expect(
+    await db.query(
+      'SELECT fingerprint FROM completed_writes WHERE account_id=$1',
+      [accountId],
+    ),
+  ).toEqual([{ fingerprint: 'recent' }]);
+  expect(
+    await cleanExpiredRecords(db, { ...policy, auditDays: 7 }),
+  ).toMatchObject({ audit_logs: 1 });
+  expect(
+    await cleanExpiredRecords(db, { ...policy, auditDays: 7, dryRun: false }),
+  ).toMatchObject({ audit_logs: 1 });
 });

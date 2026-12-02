@@ -219,8 +219,11 @@ export class NotificationsService {
 
   async listAnnouncements(
     query: AnnouncementListQuery,
+    allowedIds?: readonly string[],
   ): Promise<AnnouncementListResult> {
     const qb = this.announcementsRepo().createQueryBuilder('announcement');
+    if (allowedIds)
+      qb.andWhere('announcement.sender_id=ANY(:allowedIds)', { allowedIds });
 
     const category = query.category?.trim();
     if (category) {
@@ -350,7 +353,10 @@ export class NotificationsService {
     });
   }
 
-  async deleteAnnouncement(id: string): Promise<AnnouncementItemDto> {
+  async deleteAnnouncement(
+    id: string,
+    allowedIds?: readonly string[],
+  ): Promise<AnnouncementItemDto & { unreadRecipients: string[] }> {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
@@ -359,16 +365,41 @@ export class NotificationsService {
       });
     }
 
-    const existing = await this.announcementsRepo().findOne({ where: { id } });
-    if (!existing) {
-      throw new AppError({
-        status: 404,
-        code: 'ANNOUNCEMENT_NOT_FOUND',
-        message: '公告不存在',
+    return this.dataSource.transaction(async (manager) => {
+      const announcements = manager.getRepository(AnnouncementEntity);
+      const existing = await announcements.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
       });
-    }
+      if (!existing) {
+        throw new AppError({
+          status: 404,
+          code: 'ANNOUNCEMENT_NOT_FOUND',
+          message: '公告不存在',
+        });
+      }
 
-    await this.announcementsRepo().delete({ id });
-    return toAnnouncementDto(existing, 0);
+      if (
+        allowedIds &&
+        (!existing.senderId || !allowedIds.includes(existing.senderId))
+      )
+        throw new AppError({
+          status: 403,
+          code: 'DATA_SCOPE_DENIED',
+          message: '无权删除此公告',
+        });
+      // AI modified: capture the affected inboxes before cascading deletes remove their recipient rows.
+      const recipients = await manager
+        .getRepository(UserNotificationEntity)
+        .find({
+          where: { announcementId: id, isRead: false },
+          select: { userId: true },
+        });
+      await announcements.delete({ id });
+      return {
+        ...toAnnouncementDto(existing, 0),
+        unreadRecipients: recipients.map((recipient) => recipient.userId),
+      };
+    });
   }
 }

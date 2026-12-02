@@ -24,17 +24,40 @@ export interface DatabaseConfiguration {
   readonly password: string;
   readonly ssl: boolean;
 }
+export interface S3StorageConfiguration {
+  readonly bucket: string;
+  readonly region: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly endpoint?: string;
+  readonly forcePathStyle: boolean;
+}
 export interface StorageConfiguration {
-  readonly driver: 'local';
+  readonly driver: 'local' | 's3';
+  readonly s3?: S3StorageConfiguration;
   readonly localDir: string;
   readonly maxFileSizeBytes: number;
 }
 export interface HttpConfiguration {
   readonly mode: RuntimeMode;
   readonly logging: LoggingConfiguration;
-  readonly http: Readonly<{ host: string; port: number }>;
+  readonly http: Readonly<{
+    host: string;
+    port: number;
+    trustProxy: boolean | number;
+    cookieSecure: boolean;
+    shutdownTimeoutMs: number;
+  }>;
+  readonly rateLimit: RateLimitConfiguration;
   readonly database: DatabaseConfiguration;
   readonly storage: StorageConfiguration;
+}
+export interface RateLimitConfiguration {
+  readonly enabled: boolean;
+  readonly windowMs: number;
+  readonly loginMax: number;
+  readonly uploadMax: number;
+  readonly writeMax: number;
 }
 export interface DatabaseEntryConfiguration {
   readonly mode: RuntimeMode;
@@ -71,15 +94,43 @@ function textField(input: unknown, field: string): string {
   if (typeof input !== 'string' || !input.trim()) invalid(field);
   return input;
 }
-function portField(input: unknown, field: string): number {
+function integerField(
+  input: unknown,
+  field: string,
+  minimum: number,
+  maximum: number,
+): number {
   if (
     typeof input !== 'number' &&
     (typeof input !== 'string' || !/^\d+$/.test(input))
   )
     invalid(field);
-  const port = Number(input);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) invalid(field);
-  return port;
+  const integer = Number(input);
+  if (!Number.isSafeInteger(integer) || integer < minimum || integer > maximum)
+    invalid(field);
+  return integer;
+}
+function portField(input: unknown, field: string): number {
+  return integerField(input, field, 1, 65535);
+}
+function trustProxyField(input: unknown, field: string): number | boolean {
+  if (typeof input === 'boolean' || input === 'true' || input === 'false')
+    return booleanField(input, field);
+  return integerField(input, field, 1, 10);
+}
+function s3EndpointField(input: unknown, field: string): string {
+  const endpoint = textField(input, field);
+  if (!URL.canParse(endpoint)) return invalid(field);
+  const url = new URL(endpoint);
+  if (
+    !['https:', 'http:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    return invalid(field);
+  return endpoint;
 }
 function booleanField(input: unknown, field: string): boolean {
   if (input === true || input === 'true') return true;
@@ -151,14 +202,43 @@ export function readConfiguration(
   }
   const root = objectFields(
     yaml,
-    ['http', 'database', 'logging', 'storage'],
+    ['http', 'database', 'logging', 'storage', 'rateLimit'],
     'YAML root',
   );
   const storage = objectFields(
     Object.hasOwn(root, 'storage') ? root.storage : {},
-    ['driver', 'localDir', 'maxFileSizeMb'],
+    ['driver', 'localDir', 'maxFileSizeMb', 's3'],
     'storage',
   );
+  const s3 = objectFields(
+    Object.hasOwn(storage, 's3') ? storage.s3 : {},
+    ['bucket', 'region', 'endpoint', 'forcePathStyle'],
+    'storage.s3',
+  );
+  for (const [key, content] of Object.entries(s3)) {
+    if (key === 'forcePathStyle')
+      booleanField(content, 'storage.s3.forcePathStyle');
+    else if (key === 'endpoint')
+      s3EndpointField(content, 'storage.s3.endpoint');
+    else textField(content, `storage.s3.${key}`);
+  }
+  if (
+    storage.driver !== undefined &&
+    storage.driver !== 'local' &&
+    storage.driver !== 's3'
+  )
+    invalid('storage.driver');
+  if (storage.localDir !== undefined)
+    textField(storage.localDir, 'storage.localDir');
+  const rateLimits = objectFields(
+    Object.hasOwn(root, 'rateLimit') ? root.rateLimit : {},
+    ['enabled', 'windowMs', 'loginMax', 'uploadMax', 'writeMax'],
+    'rateLimit',
+  );
+  for (const [key, content] of Object.entries(rateLimits)) {
+    if (key === 'enabled') booleanField(content, 'rateLimit.enabled');
+    else integerField(content, `rateLimit.${key}`, 1, 2147483647);
+  }
   const logging = objectFields(
     Object.hasOwn(root, 'logging') ? root.logging : {},
     ['level', 'format'],
@@ -168,7 +248,7 @@ export function readConfiguration(
     loggingField(content, key);
   const http = objectFields(
     Object.hasOwn(root, 'http') ? root.http : {},
-    ['host', 'port'],
+    ['host', 'port', 'cookieSecure', 'trustProxy', 'shutdownTimeoutMs'],
     'http',
   );
   // Credentials may only arrive through env, never the committed YAML document.
@@ -181,6 +261,10 @@ export function readConfiguration(
     if (typeof content === 'string' && content.includes('${'))
       invalid(`http.${key}`);
     if (key === 'port') portField(content, `http.${key}`);
+    else if (key === 'trustProxy') trustProxyField(content, 'http.trustProxy');
+    else if (key === 'cookieSecure') booleanField(content, 'http.cookieSecure');
+    else if (key === 'shutdownTimeoutMs')
+      integerField(content, 'http.shutdownTimeoutMs', 1000, 120000);
     else textField(content, `http.${key}`);
   }
   for (const [key, content] of Object.entries(database)) {
@@ -220,7 +304,8 @@ export function readConfiguration(
   if (env.LOG_LEVEL !== undefined) loggingField(env.LOG_LEVEL, 'level');
   if (env.LOG_FORMAT !== undefined) loggingField(env.LOG_FORMAT, 'format');
   const rawStorageDriver = env.STORAGE_DRIVER ?? storage.driver ?? 'local';
-  if (rawStorageDriver !== 'local') invalid('STORAGE_DRIVER');
+  if (rawStorageDriver !== 'local' && rawStorageDriver !== 's3')
+    invalid('STORAGE_DRIVER');
   const rawLocalDir = env.STORAGE_LOCAL_DIR ?? storage.localDir ?? 'uploads';
   const localDirText = textField(rawLocalDir, 'STORAGE_LOCAL_DIR');
   const resolvedLocalDir = resolve(rootDirectory, localDirText);
@@ -229,8 +314,49 @@ export function readConfiguration(
   if (!Number.isFinite(maxMb) || maxMb < 1 || maxMb > 100) {
     invalid('STORAGE_MAX_FILE_SIZE_MB');
   }
+  // AI modified: an optional S3 connection keeps historical objects readable after switching uploads back to local.
+  const hasS3 =
+    rawStorageDriver === 's3' ||
+    Object.keys(s3).length > 0 ||
+    [
+      'STORAGE_S3_BUCKET',
+      'STORAGE_S3_REGION',
+      'STORAGE_S3_ENDPOINT',
+      'STORAGE_S3_ACCESS_KEY_ID',
+      'STORAGE_S3_SECRET_ACCESS_KEY',
+      'STORAGE_S3_FORCE_PATH_STYLE',
+    ].some((key) => env[key] !== undefined);
+  const endpoint = env.STORAGE_S3_ENDPOINT ?? s3.endpoint;
+  const s3Connection = hasS3
+    ? Object.freeze({
+        bucket: textField(
+          env.STORAGE_S3_BUCKET ?? s3.bucket,
+          'STORAGE_S3_BUCKET',
+        ),
+        region: textField(
+          env.STORAGE_S3_REGION ?? s3.region,
+          'STORAGE_S3_REGION',
+        ),
+        accessKeyId: textField(
+          env.STORAGE_S3_ACCESS_KEY_ID,
+          'STORAGE_S3_ACCESS_KEY_ID',
+        ),
+        secretAccessKey: textField(
+          env.STORAGE_S3_SECRET_ACCESS_KEY,
+          'STORAGE_S3_SECRET_ACCESS_KEY',
+        ),
+        ...(endpoint !== undefined
+          ? { endpoint: s3EndpointField(endpoint, 'STORAGE_S3_ENDPOINT') }
+          : {}),
+        forcePathStyle: booleanField(
+          env.STORAGE_S3_FORCE_PATH_STYLE ?? s3.forcePathStyle ?? false,
+          'STORAGE_S3_FORCE_PATH_STYLE',
+        ),
+      })
+    : undefined;
   const storageConfiguration: StorageConfiguration = Object.freeze({
-    driver: 'local',
+    driver: rawStorageDriver,
+    s3: s3Connection,
     localDir: resolvedLocalDir,
     maxFileSizeBytes: Math.floor(maxMb * 1024 * 1024),
   });
@@ -259,6 +385,51 @@ export function readConfiguration(
     password: textField(env.DATABASE_PASSWORD, 'DATABASE_PASSWORD'),
     ssl: booleanField(env.DATABASE_SSL ?? database.ssl, 'DATABASE_SSL'),
   });
+  // AI modified: reject malformed HTTP overrides even for entry points that only open the database.
+  const trustProxy = trustProxyField(
+    env.TRUST_PROXY ?? http.trustProxy ?? false,
+    'TRUST_PROXY',
+  );
+  const cookieSecure = booleanField(
+    env.COOKIE_SECURE ?? http.cookieSecure ?? mode === 'production',
+    'COOKIE_SECURE',
+  );
+  const shutdownTimeoutMs = integerField(
+    env.SHUTDOWN_TIMEOUT_MS ?? http.shutdownTimeoutMs ?? 10000,
+    'SHUTDOWN_TIMEOUT_MS',
+    1000,
+    120000,
+  );
+  const rateLimit = Object.freeze({
+    enabled: booleanField(
+      env.RATE_LIMIT_ENABLED ?? rateLimits.enabled ?? mode !== 'test',
+      'RATE_LIMIT_ENABLED',
+    ),
+    windowMs: integerField(
+      env.RATE_LIMIT_WINDOW_MS ?? rateLimits.windowMs ?? 60000,
+      'RATE_LIMIT_WINDOW_MS',
+      1,
+      2147483647,
+    ),
+    loginMax: integerField(
+      env.RATE_LIMIT_LOGIN_MAX ?? rateLimits.loginMax ?? 20,
+      'RATE_LIMIT_LOGIN_MAX',
+      1,
+      2147483647,
+    ),
+    uploadMax: integerField(
+      env.RATE_LIMIT_UPLOAD_MAX ?? rateLimits.uploadMax ?? 30,
+      'RATE_LIMIT_UPLOAD_MAX',
+      1,
+      2147483647,
+    ),
+    writeMax: integerField(
+      env.RATE_LIMIT_WRITE_MAX ?? rateLimits.writeMax ?? 120,
+      'RATE_LIMIT_WRITE_MAX',
+      1,
+      2147483647,
+    ),
+  });
   if (input.entry === 'database')
     return Object.freeze({
       mode,
@@ -270,9 +441,13 @@ export function readConfiguration(
     logging: loggingConfiguration,
     database: databaseConfiguration,
     http: Object.freeze({
+      trustProxy,
+      cookieSecure,
+      shutdownTimeoutMs,
       host: textField(env.HOST ?? http.host, 'HOST'),
       port: portField(env.PORT ?? http.port, 'PORT'),
     }),
+    rateLimit,
     storage: storageConfiguration,
   });
 }

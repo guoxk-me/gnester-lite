@@ -38,6 +38,8 @@ export interface SessionResponsePayload {
     readonly roleCode: string;
     readonly roleName: string;
     readonly isSuperAdmin: boolean;
+    readonly dataScope: RoleRecord['dataScope'];
+    readonly customDeptIds: readonly string[];
     readonly permissions: readonly PermissionGrant[];
   };
 }

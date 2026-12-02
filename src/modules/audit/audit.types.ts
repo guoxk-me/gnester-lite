@@ -1,5 +1,7 @@
 export const AUDIT_ACTIONS = [
   'auth.login',
+  'audit.exported',
+  'admin.login_unlocked',
   'settings.update',
   'users.batch_import',
   'dicts.batch_import',
@@ -64,6 +66,9 @@ export interface RecordAuditLogInput {
 }
 
 export interface AuditLogListQuery {
+  readonly actorIds?: readonly string[];
+  readonly reason?: string;
+  readonly ipAddress?: string;
   readonly actorUserId?: string;
   readonly keyword?: string;
   readonly action?: string;

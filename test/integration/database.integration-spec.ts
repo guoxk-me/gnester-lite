@@ -16,6 +16,7 @@ import { registerRequestLogging } from '../../src/logging/request-logging.middle
 import { HealthService } from '../../src/health/health.service.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { AppModule } from '../../src/app.module.js';
+import { AddRoleDataScope1764750000000 } from '../../src/database/migrations/1764750000000-AddRoleDataScope.js';
 import { configureDatabase } from '../../src/database/database.config.js';
 import { testConfiguration } from '../fixtures/configuration.js';
 
@@ -201,6 +202,30 @@ describe('PostgreSQL foundation', () => {
       await database.destroy();
     }
   });
+  it('upgrades and rolls back existing role rows without changing their identity', async () => {
+    const runner = testConnection.createQueryRunner();
+    const migration = new AddRoleDataScope1764750000000();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      // AI modified: temp roles shadow the real table and exercise the migration with a legacy record.
+      await runner.query(
+        'CREATE TEMP TABLE roles (id integer PRIMARY KEY) ON COMMIT DROP',
+      );
+      await runner.query('INSERT INTO roles (id) VALUES (99)');
+      await migration.up(runner);
+      expect(await runner.query('SELECT * FROM roles')).toEqual([
+        { id: 99, data_scope: 'all', custom_dept_ids: [] },
+      ]);
+      await runner.query("UPDATE roles SET data_scope = 'self' WHERE id = 99");
+      await migration.down(runner);
+      expect(await runner.query('SELECT * FROM roles')).toEqual([{ id: 99 }]);
+    } finally {
+      await runner.rollbackTransaction();
+      await runner.release();
+    }
+  });
+
   it('generates, runs and reverts an ESM migration from a different working directory', async () => {
     const fixtureSource = resolve(
       output,

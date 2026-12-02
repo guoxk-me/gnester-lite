@@ -65,6 +65,13 @@ export class LoggingRuntime {
   ) {
     const options = loggingOptions(configuration.logging, configuration.mode, [
       configuration.database.password,
+      // AI modified: SDK errors and diagnostics pass through the same redaction as database errors.
+      ...(configuration.storage.s3
+        ? [
+            configuration.storage.s3.accessKeyId,
+            configuration.storage.s3.secretAccessKey,
+          ]
+        : []),
     ]);
     if (!destination && configuration.logging.format === 'pretty') {
       this.transport = pino.transport({

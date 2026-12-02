@@ -1,4 +1,15 @@
-import { ApiTags } from '@nestjs/swagger';
+import { ApiData } from '../../openapi/admin-response.js';
+import { BatchImportReportDto } from '../../openapi/imports.dto.js';
+import {
+  CreateDictTypeDto,
+  DictItemDto,
+  DictOptionDto,
+  DictTypeDto,
+  ImportDictItemsDto,
+  UpdateDictTypeDto,
+  WriteDictItemDto,
+} from '../../openapi/dicts.dto.js';
+import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -14,7 +25,7 @@ import {
 import { AppError } from '../../common/app-error.js';
 import { RequirePermission } from '../../common/auth-decorators.js';
 import { DICT_COLORS, type DictColor } from '../dicts/dicts.types.js';
-import { IdentityService } from './identity.service.js';
+import { DictsAdminService } from './dicts-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 const COLOR_SET = new Set<string>(DICT_COLORS);
@@ -46,23 +57,27 @@ function parseSortOrder(raw: unknown): number {
 @Controller('api/dicts')
 export class DictsController {
   constructor(
-    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(DictsAdminService) private readonly dictionaries: DictsAdminService,
   ) {}
 
   // Authenticated users (not just super admins) can fetch enabled options for business forms.
   @Get('options/:code')
+  @ApiData(DictOptionDto, 200, 'array')
   async options(@Param('code') code: string) {
-    const records = await this.identity.listDictOptionsByCode(code);
+    const records = await this.dictionaries.listDictOptionsByCode(code);
     return { data: records };
   }
 
   @RequirePermission('manage', 'Dict')
   @Get('types')
+  @ApiData(DictTypeDto, 200, 'page')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'enabledOnly', required: false, type: Boolean })
   async listTypes(
     @Query('keyword') keyword?: string,
     @Query('enabledOnly') enabledOnly?: string,
   ) {
-    const result = await this.identity.listDictTypes({
+    const result = await this.dictionaries.listDictTypes({
       keyword,
       enabledOnly: enabledOnly === 'true' || enabledOnly === '1',
     });
@@ -71,6 +86,8 @@ export class DictsController {
 
   @RequirePermission('manage', 'Dict')
   @Post('types')
+  @ApiData(DictTypeDto, 201)
+  @ApiBody({ type: CreateDictTypeDto })
   async createType(
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
@@ -101,7 +118,7 @@ export class DictsController {
       });
     }
 
-    const created = await this.identity.createDictType(
+    const created = await this.dictionaries.createDictType(
       { code, name, description, enabled },
       request.principal!,
     );
@@ -110,6 +127,8 @@ export class DictsController {
 
   @RequirePermission('manage', 'Dict')
   @Patch('types/:id')
+  @ApiData(DictTypeDto)
+  @ApiBody({ type: UpdateDictTypeDto })
   async updateType(
     @Param('id') id: string,
     @Body() body: unknown,
@@ -133,7 +152,7 @@ export class DictsController {
       });
     }
 
-    const updated = await this.identity.updateDictType(
+    const updated = await this.dictionaries.updateDictType(
       id,
       { name, description, enabled },
       request.principal!,
@@ -143,23 +162,30 @@ export class DictsController {
 
   @RequirePermission('manage', 'Dict')
   @Delete('types/:id')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async deleteType(
     @Param('id') id: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    await this.identity.deleteDictType(id, request.principal!);
+    await this.dictionaries.deleteDictType(id, request.principal!);
     return { data: { deleted: true } };
   }
 
   @RequirePermission('manage', 'Dict')
   @Post('types/:typeId/items/import')
+  @ApiData(BatchImportReportDto, 201)
+  @ApiBody({ type: ImportDictItemsDto })
   async importItems(
     @Param('typeId') typeId: string,
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
     return {
-      data: await this.identity.importDictItems(
+      data: await this.dictionaries.importDictItems(
         typeId,
         body,
         request.principal!,
@@ -168,6 +194,11 @@ export class DictsController {
   }
   @RequirePermission('manage', 'Dict')
   @Get('types/:typeId/items')
+  @ApiData(DictItemDto, 200, 'page')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'enabledOnly', required: false, type: Boolean })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listItems(
     @Param('typeId') typeId: string,
     @Query('keyword') keyword?: string,
@@ -175,7 +206,7 @@ export class DictsController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.identity.listDictItems({
+    const result = await this.dictionaries.listDictItems({
       dictTypeId: typeId,
       keyword,
       enabledOnly: enabledOnly === 'true' || enabledOnly === '1',
@@ -187,6 +218,8 @@ export class DictsController {
 
   @RequirePermission('manage', 'Dict')
   @Post('types/:typeId/items')
+  @ApiData(DictItemDto, 201)
+  @ApiBody({ type: WriteDictItemDto })
   async createItem(
     @Param('typeId') typeId: string,
     @Body() body: unknown,
@@ -220,7 +253,7 @@ export class DictsController {
       });
     }
 
-    const created = await this.identity.createDictItem(
+    const created = await this.dictionaries.createDictItem(
       {
         dictTypeId: typeId,
         label,
@@ -237,6 +270,8 @@ export class DictsController {
 
   @RequirePermission('manage', 'Dict')
   @Patch('types/:typeId/items/:itemId')
+  @ApiData(DictItemDto)
+  @ApiBody({ type: WriteDictItemDto })
   async updateItem(
     @Param('typeId') typeId: string,
     @Param('itemId') itemId: string,
@@ -271,7 +306,7 @@ export class DictsController {
       });
     }
 
-    const updated = await this.identity.updateDictItem(
+    const updated = await this.dictionaries.updateDictItem(
       typeId,
       itemId,
       { label, value, sortOrder, color, enabled, description },
@@ -282,12 +317,17 @@ export class DictsController {
 
   @RequirePermission('manage', 'Dict')
   @Delete('types/:typeId/items/:itemId')
+  @ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  })
   async deleteItem(
     @Param('typeId') typeId: string,
     @Param('itemId') itemId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    await this.identity.deleteDictItem(typeId, itemId, request.principal!);
+    await this.dictionaries.deleteDictItem(typeId, itemId, request.principal!);
     return { data: { deleted: true } };
   }
 }
