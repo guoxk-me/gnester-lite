@@ -1,3 +1,4 @@
+import { ERROR_CODES } from './error-codes.js';
 import type { RequestHandler } from 'express';
 import type { RateLimitConfiguration } from '../config/configuration.js';
 
@@ -52,7 +53,7 @@ export function createWriteRateLimiter(configuration: RateLimitConfiguration): {
       );
       response.status(429).json({
         statusCode: 429,
-        code: 'RATE_LIMITED',
+        code: ERROR_CODES.RATE_LIMITED,
         message: '请求过于频繁，请稍后再试',
         requestId: response.getHeader('X-Request-Id'),
       });

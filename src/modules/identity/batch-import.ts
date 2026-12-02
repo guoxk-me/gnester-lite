@@ -1,9 +1,10 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { AppError } from '../../common/app-error.js';
 
 function invalid(message: string, field?: string): never {
   throw new AppError({
     status: 400,
-    code: 'INVALID_IMPORT',
+    code: ERROR_CODES.INVALID_IMPORT,
     message,
     fieldErrors: field ? { [field]: message } : undefined,
   });

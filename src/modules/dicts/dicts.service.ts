@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -140,7 +141,7 @@ export class DictsService {
       if (isUniqueViolation(error)) {
         throw new AppError({
           status: 409,
-          code: 'DICT_TYPE_CODE_EXISTS',
+          code: ERROR_CODES.DICT_TYPE_CODE_EXISTS,
           message: '字典编码已存在',
           fieldErrors: { code: '字典编码已存在' },
         });
@@ -159,7 +160,7 @@ export class DictsService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'DICT_TYPE_NOT_FOUND',
+        code: ERROR_CODES.DICT_TYPE_NOT_FOUND,
         message: '字典类型不存在',
       });
     }
@@ -184,14 +185,14 @@ export class DictsService {
       if (!entity) {
         throw new AppError({
           status: 404,
-          code: 'DICT_TYPE_NOT_FOUND',
+          code: ERROR_CODES.DICT_TYPE_NOT_FOUND,
           message: '字典类型不存在',
         });
       }
       if (entity.isSystem) {
         throw new AppError({
           status: 403,
-          code: 'SYSTEM_DICT_PROTECTED',
+          code: ERROR_CODES.SYSTEM_DICT_PROTECTED,
           message: '系统内置字典不可删除',
         });
       }
@@ -201,7 +202,7 @@ export class DictsService {
       if (itemCount > 0) {
         throw new AppError({
           status: 409,
-          code: 'DICT_TYPE_IN_USE',
+          code: ERROR_CODES.DICT_TYPE_IN_USE,
           message: '该字典类型下仍有字典项，请先清空字典项后再删除',
         });
       }
@@ -220,7 +221,7 @@ export class DictsService {
     if (!typeExists) {
       throw new AppError({
         status: 404,
-        code: 'DICT_TYPE_NOT_FOUND',
+        code: ERROR_CODES.DICT_TYPE_NOT_FOUND,
         message: '字典类型不存在',
       });
     }
@@ -258,7 +259,7 @@ export class DictsService {
     if (!typeExists) {
       throw new AppError({
         status: 404,
-        code: 'DICT_TYPE_NOT_FOUND',
+        code: ERROR_CODES.DICT_TYPE_NOT_FOUND,
         message: '字典类型不存在',
       });
     }
@@ -279,7 +280,7 @@ export class DictsService {
       if (isUniqueViolation(error)) {
         throw new AppError({
           status: 409,
-          code: 'DICT_ITEM_VALUE_EXISTS',
+          code: ERROR_CODES.DICT_ITEM_VALUE_EXISTS,
           message: '同一字典类型下键值已存在',
           fieldErrors: { value: '该键值已存在' },
         });
@@ -299,7 +300,7 @@ export class DictsService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'DICT_ITEM_NOT_FOUND',
+        code: ERROR_CODES.DICT_ITEM_NOT_FOUND,
         message: '字典项不存在',
       });
     }
@@ -316,7 +317,7 @@ export class DictsService {
       if (isUniqueViolation(error)) {
         throw new AppError({
           status: 409,
-          code: 'DICT_ITEM_VALUE_EXISTS',
+          code: ERROR_CODES.DICT_ITEM_VALUE_EXISTS,
           message: '同一字典类型下键值已存在',
           fieldErrors: { value: '该键值已存在' },
         });
@@ -335,7 +336,7 @@ export class DictsService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'DICT_ITEM_NOT_FOUND',
+        code: ERROR_CODES.DICT_ITEM_NOT_FOUND,
         message: '字典项不存在',
       });
     }

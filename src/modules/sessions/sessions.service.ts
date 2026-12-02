@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -147,7 +148,7 @@ export class SessionsService {
     if (!entity || entity.revokedAt) {
       throw new AppError({
         status: 401,
-        code: 'SESSION_EXPIRED',
+        code: ERROR_CODES.SESSION_EXPIRED,
         message: '会话已失效，请重新登录',
       });
     }
@@ -176,7 +177,7 @@ export class SessionsService {
     if (!result.affected) {
       throw new AppError({
         status: 401,
-        code: 'SESSION_EXPIRED',
+        code: ERROR_CODES.SESSION_EXPIRED,
         message: '会话已失效，请重新登录',
       });
     }

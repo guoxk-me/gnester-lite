@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { CompletedWrite } from '../../common/completed-write.entity.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
@@ -209,12 +210,12 @@ export class AuthSessionService {
     return isLocked || revokeSession
       ? new AppError({
           status: 429,
-          code: 'LOGIN_RETRY_LATER',
+          code: ERROR_CODES.LOGIN_RETRY_LATER,
           message: '登录失败次数过多，请在 15 分钟后重试',
         })
       : new AppError({
           status: 401,
-          code: 'INVALID_CREDENTIALS',
+          code: ERROR_CODES.INVALID_CREDENTIALS,
           message:
             attempt.action === 'auth.login' ? '用户名或密码错误' : '密码不正确',
         });
@@ -229,7 +230,7 @@ export class AuthSessionService {
     if (typeof password !== 'string' || !password) {
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '请输入当前密码',
       });
     }
@@ -241,7 +242,7 @@ export class AuthSessionService {
       );
       const expired = new AppError({
         status: 401,
-        code: 'UNAUTHORIZED',
+        code: ERROR_CODES.UNAUTHORIZED,
         message: '登录状态已失效，请重新登录',
       });
       if (!user?.enabled) return expired;
@@ -295,7 +296,7 @@ export class AuthSessionService {
     if (!username || !input.password) {
       throw new AppError({
         status: 400,
-        code: 'INVALID_CREDENTIALS',
+        code: ERROR_CODES.INVALID_CREDENTIALS,
         message: '请输入用户名和密码',
       });
     }
@@ -318,7 +319,7 @@ export class AuthSessionService {
         );
         return new AppError({
           status: 401,
-          code: 'INVALID_CREDENTIALS',
+          code: ERROR_CODES.INVALID_CREDENTIALS,
           message: '用户名或密码错误',
         });
       }
@@ -355,7 +356,7 @@ export class AuthSessionService {
         );
         return new AppError({
           status: 403,
-          code: 'ACCOUNT_DISABLED',
+          code: ERROR_CODES.ACCOUNT_DISABLED,
           message: '当前账号已被停用，请联系管理员',
         });
       }
@@ -382,7 +383,7 @@ export class AuthSessionService {
         );
         return new AppError({
           status: 401,
-          code: 'TEMP_PASSWORD_EXPIRED',
+          code: ERROR_CODES.TEMP_PASSWORD_EXPIRED,
           message: '临时密码已过期，请联系超级管理员重新重置',
         });
       }
@@ -390,7 +391,7 @@ export class AuthSessionService {
       if (!role) {
         throw new AppError({
           status: 403,
-          code: 'ROLE_NOT_FOUND',
+          code: ERROR_CODES.ROLE_NOT_FOUND,
           message: '账号角色无效，请联系管理员',
         });
       }
@@ -472,7 +473,7 @@ export class AuthSessionService {
     if (policyError) {
       throw new AppError({
         status: 400,
-        code: 'WEAK_PASSWORD',
+        code: ERROR_CODES.WEAK_PASSWORD,
         message: policyError,
         fieldErrors: { newPassword: policyError },
       });
@@ -480,7 +481,7 @@ export class AuthSessionService {
     if (input.currentPassword === input.newPassword) {
       throw new AppError({
         status: 400,
-        code: 'PASSWORD_UNCHANGED',
+        code: ERROR_CODES.PASSWORD_UNCHANGED,
         message: '新密码不能与当前密码相同',
         fieldErrors: { newPassword: '新密码不能与当前密码相同' },
       });
@@ -496,7 +497,7 @@ export class AuthSessionService {
       if (!authUser || !authUser.enabled) {
         throw new AppError({
           status: 403,
-          code: 'ACCOUNT_DISABLED',
+          code: ERROR_CODES.ACCOUNT_DISABLED,
           message: '当前账号不可用',
         });
       }
@@ -507,7 +508,7 @@ export class AuthSessionService {
       if (!verified) {
         throw new AppError({
           status: 400,
-          code: 'INVALID_CURRENT_PASSWORD',
+          code: ERROR_CODES.INVALID_CURRENT_PASSWORD,
           message: '当前密码不正确',
           fieldErrors: { currentPassword: '当前密码不正确' },
         });
@@ -578,7 +579,7 @@ export class AuthSessionService {
     if (!input.displayName.trim()) {
       throw new AppError({
         status: 400,
-        code: 'INVALID_PROFILE',
+        code: ERROR_CODES.INVALID_PROFILE,
         message: '请输入显示名称',
         fieldErrors: { displayName: '请输入显示名称' },
       });
@@ -646,7 +647,7 @@ export class AuthSessionService {
     if (!revoked) {
       throw new AppError({
         status: 404,
-        code: 'SESSION_NOT_FOUND',
+        code: ERROR_CODES.SESSION_NOT_FOUND,
         message: '会话不存在或已撤销',
       });
     }

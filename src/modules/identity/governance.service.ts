@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable } from '@nestjs/common';
@@ -213,7 +214,7 @@ export class GovernanceService {
     if (!user)
       throw new AppError({
         status: 404,
-        code: 'USER_NOT_FOUND',
+        code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     await this.audit.record({

@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { createHash } from 'node:crypto';
 import { completeWrite } from '../../common/complete-write.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -143,7 +144,7 @@ export class NotificationsService {
     if (!isUuid(userId) || !isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'NOTIFICATION_NOT_FOUND',
+        code: ERROR_CODES.NOTIFICATION_NOT_FOUND,
         message: '通知不存在',
       });
     }
@@ -154,7 +155,7 @@ export class NotificationsService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'NOTIFICATION_NOT_FOUND',
+        code: ERROR_CODES.NOTIFICATION_NOT_FOUND,
         message: '通知不存在',
       });
     }
@@ -183,7 +184,7 @@ export class NotificationsService {
     if (!isUuid(userId) || !isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'NOTIFICATION_NOT_FOUND',
+        code: ERROR_CODES.NOTIFICATION_NOT_FOUND,
         message: '通知不存在',
       });
     }
@@ -192,7 +193,7 @@ export class NotificationsService {
     if (!result.affected) {
       throw new AppError({
         status: 404,
-        code: 'NOTIFICATION_NOT_FOUND',
+        code: ERROR_CODES.NOTIFICATION_NOT_FOUND,
         message: '通知不存在',
       });
     }
@@ -315,7 +316,7 @@ export class NotificationsService {
           if (!uniqueRecipients.length) {
             throw new AppError({
               status: 400,
-              code: 'ANNOUNCEMENT_NO_RECIPIENTS',
+              code: ERROR_CODES.ANNOUNCEMENT_NO_RECIPIENTS,
               message: '未匹配到可接收该公告的活跃用户',
             });
           }
@@ -360,7 +361,7 @@ export class NotificationsService {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'ANNOUNCEMENT_NOT_FOUND',
+        code: ERROR_CODES.ANNOUNCEMENT_NOT_FOUND,
         message: '公告不存在',
       });
     }
@@ -374,7 +375,7 @@ export class NotificationsService {
       if (!existing) {
         throw new AppError({
           status: 404,
-          code: 'ANNOUNCEMENT_NOT_FOUND',
+          code: ERROR_CODES.ANNOUNCEMENT_NOT_FOUND,
           message: '公告不存在',
         });
       }
@@ -385,7 +386,7 @@ export class NotificationsService {
       )
         throw new AppError({
           status: 403,
-          code: 'DATA_SCOPE_DENIED',
+          code: ERROR_CODES.DATA_SCOPE_DENIED,
           message: '无权删除此公告',
         });
       // AI modified: capture the affected inboxes before cascading deletes remove their recipient rows.

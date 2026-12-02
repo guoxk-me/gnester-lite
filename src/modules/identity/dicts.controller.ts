@@ -1,3 +1,10 @@
+import {
+  asRecord,
+  FieldValidator,
+  parseBooleanFlag,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import { BatchImportReportDto } from '../../openapi/imports.dto.js';
 import {
@@ -29,17 +36,6 @@ import { DictsAdminService } from './dicts-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 const COLOR_SET = new Set<string>(DICT_COLORS);
-
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
 
 function parseColor(raw: unknown): DictColor {
   return typeof raw === 'string' && COLOR_SET.has(raw)
@@ -79,7 +75,7 @@ export class DictsController {
   ) {
     const result = await this.dictionaries.listDictTypes({
       keyword,
-      enabledOnly: enabledOnly === 'true' || enabledOnly === '1',
+      enabledOnly: parseBooleanFlag(enabledOnly),
     });
     return { data: result };
   }
@@ -92,31 +88,21 @@ export class DictsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const code = typeof input.code === 'string' ? input.code.trim() : '';
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const description =
       typeof input.description === 'string' ? input.description.trim() : '';
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!code || !/^[a-z][a-z0-9_-]{1,63}$/.test(code)) {
-      fieldErrors.code = '字典编码须以小写字母开头，长度 2-64 位';
+      validation.errors.code = '字典编码须以小写字母开头，长度 2-64 位';
     }
     if (!name || name.length > 64) {
-      fieldErrors.name = '字典名称不能为空且不超过 64 个字符';
+      validation.errors.name = '字典名称不能为空且不超过 64 个字符';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '字典类型参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('字典类型参数校验未通过');
 
     const created = await this.dictionaries.createDictType(
       { code, name, description, enabled },
@@ -134,10 +120,7 @@ export class DictsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const description =
       typeof input.description === 'string' ? input.description.trim() : '';
@@ -146,7 +129,7 @@ export class DictsController {
     if (!name || name.length > 64) {
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '字典名称不能为空且不超过 64 个字符',
         fieldErrors: { name: '字典名称不能为空且不超过 64 个字符' },
       });
@@ -209,9 +192,8 @@ export class DictsController {
     const result = await this.dictionaries.listDictItems({
       dictTypeId: typeId,
       keyword,
-      enabledOnly: enabledOnly === 'true' || enabledOnly === '1',
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 50, 100),
+      enabledOnly: parseBooleanFlag(enabledOnly),
+      ...parsePagination({ page, pageSize }, { defaultPageSize: 50 }),
     });
     return { data: result };
   }
@@ -225,10 +207,7 @@ export class DictsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const label = typeof input.label === 'string' ? input.label.trim() : '';
     const value = typeof input.value === 'string' ? input.value.trim() : '';
     const description =
@@ -237,21 +216,14 @@ export class DictsController {
     const color = parseColor(input.color);
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!label || label.length > 64) {
-      fieldErrors.label = '标签不能为空且不超过 64 个字符';
+      validation.errors.label = '标签不能为空且不超过 64 个字符';
     }
     if (!value || value.length > 64) {
-      fieldErrors.value = '键值不能为空且不超过 64 个字符';
+      validation.errors.value = '键值不能为空且不超过 64 个字符';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '字典项参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('字典项参数校验未通过');
 
     const created = await this.dictionaries.createDictItem(
       {
@@ -278,10 +250,7 @@ export class DictsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const label = typeof input.label === 'string' ? input.label.trim() : '';
     const value = typeof input.value === 'string' ? input.value.trim() : '';
     const description =
@@ -290,21 +259,14 @@ export class DictsController {
     const color = parseColor(input.color);
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!label || label.length > 64) {
-      fieldErrors.label = '标签不能为空且不超过 64 个字符';
+      validation.errors.label = '标签不能为空且不超过 64 个字符';
     }
     if (!value || value.length > 64) {
-      fieldErrors.value = '键值不能为空且不超过 64 个字符';
+      validation.errors.value = '键值不能为空且不超过 64 个字符';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '字典项参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('字典项参数校验未通过');
 
     const updated = await this.dictionaries.updateDictItem(
       typeId,

@@ -1,3 +1,5 @@
+import { asRecord } from '../../common/request-parsers.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import {
   VerifyPasswordDto,
@@ -126,10 +128,7 @@ export class AuthController {
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionEnvelopeDto> {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const username = typeof input.username === 'string' ? input.username : '';
     const password = typeof input.password === 'string' ? input.password : '';
     const remember = input.remember === true;
@@ -208,10 +207,7 @@ export class AuthController {
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const currentPassword =
       typeof input.currentPassword === 'string' ? input.currentPassword : '';
     const newPassword =
@@ -237,10 +233,7 @@ export class AuthController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const displayName =
       typeof input.displayName === 'string' ? input.displayName : '';
     const email =
@@ -263,7 +256,7 @@ export class AuthController {
       } else {
         throw new AppError({
           status: 400,
-          code: 'INVALID_AVATAR_URL',
+          code: ERROR_CODES.INVALID_AVATAR_URL,
           message: '头像地址必须是有效的站内存储文件链接',
           fieldErrors: { avatarUrl: '头像地址必须是有效的站内存储文件链接' },
         });
@@ -272,7 +265,7 @@ export class AuthController {
     if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new AppError({
         status: 400,
-        code: 'INVALID_EMAIL',
+        code: ERROR_CODES.INVALID_EMAIL,
         message: '请输入有效的邮箱地址',
         fieldErrors: { email: '请输入有效的邮箱地址' },
       });

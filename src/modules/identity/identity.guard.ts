@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import {
   Inject,
   Injectable,
@@ -32,7 +33,7 @@ function assertSameOriginCsrf(request: AuthenticatedRequest): void {
   if (typeof fetchSite === 'string' && fetchSite === 'cross-site') {
     throw new AppError({
       status: 403,
-      code: 'CSRF_REJECTED',
+      code: ERROR_CODES.CSRF_REJECTED,
       message: '跨站请求已被拒绝',
     });
   }
@@ -44,7 +45,7 @@ function assertSameOriginCsrf(request: AuthenticatedRequest): void {
       if (originHost !== host) {
         throw new AppError({
           status: 403,
-          code: 'CSRF_REJECTED',
+          code: ERROR_CODES.CSRF_REJECTED,
           message: '请求来源校验未通过',
         });
       }
@@ -52,7 +53,7 @@ function assertSameOriginCsrf(request: AuthenticatedRequest): void {
       if (error instanceof AppError) throw error;
       throw new AppError({
         status: 403,
-        code: 'CSRF_REJECTED',
+        code: ERROR_CODES.CSRF_REJECTED,
         message: '请求来源无效',
       });
     }
@@ -88,7 +89,7 @@ export class IdentityGuard implements CanActivate {
     if (!principal) {
       throw new AppError({
         status: 401,
-        code: 'UNAUTHORIZED',
+        code: ERROR_CODES.UNAUTHORIZED,
         message: '登录状态已失效，请重新登录',
       });
     }
@@ -108,7 +109,7 @@ export class IdentityGuard implements CanActivate {
         // AI modified: Q222 rejects stale/mismatched authContext without revoking the other valid session.
         throw new AppError({
           status: 409,
-          code: 'AUTH_CONTEXT_MISMATCH',
+          code: ERROR_CODES.AUTH_CONTEXT_MISMATCH,
           message: '登录状态已变化，请重新进入',
         });
       }
@@ -121,7 +122,7 @@ export class IdentityGuard implements CanActivate {
     if (principal.user.mustChangePassword && !allowMustChange) {
       throw new AppError({
         status: 403,
-        code: 'PASSWORD_CHANGE_REQUIRED',
+        code: ERROR_CODES.PASSWORD_CHANGE_REQUIRED,
         message: '请先修改临时密码后再继续操作',
       });
     }
@@ -133,7 +134,7 @@ export class IdentityGuard implements CanActivate {
     if (superAdminOnly && !principal.isSuperAdmin) {
       throw new AppError({
         status: 403,
-        code: 'FORBIDDEN',
+        code: ERROR_CODES.FORBIDDEN,
         message: '仅超级管理员可执行此操作',
       });
     }
@@ -154,7 +155,7 @@ export class IdentityGuard implements CanActivate {
     ) {
       throw new AppError({
         status: 403,
-        code: 'FORBIDDEN',
+        code: ERROR_CODES.FORBIDDEN,
         message: '当前账号无权执行此操作',
       });
     }

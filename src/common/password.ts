@@ -28,7 +28,8 @@ export function validatePasswordPolicy(
   password: string,
   minimumLength = 8,
 ): string | null {
-  const length = [...password].length;
+  // AI modified: the password policy counts Unicode code points.
+  const length = Array.from(password).length;
   if (length < minimumLength || length > 64) {
     return `密码长度须为 ${minimumLength} 至 64 个字符`;
   }

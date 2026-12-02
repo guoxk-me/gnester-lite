@@ -1,3 +1,11 @@
+import {
+  asRecord,
+  FieldValidator,
+  parseOptionalText,
+  parsePagination,
+  parseStringArray,
+} from '../../common/request-parsers.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import {
   AnnouncementDto,
@@ -45,30 +53,11 @@ import type { AuthenticatedRequest } from './identity.types.js';
 
 const SCOPE_SET = new Set<string>(ANNOUNCEMENT_TARGET_SCOPES);
 
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
-
 function parseReadStatus(
   raw: string | undefined,
 ): NotificationReadStatusFilter {
   if (raw === 'unread' || raw === 'read') return raw;
   return 'all';
-}
-
-function parseStringArray(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((item): item is string => typeof item === 'string')
-    .map((item) => item.trim())
-    .filter(Boolean);
 }
 
 @ApiTags('notifications')
@@ -100,7 +89,7 @@ export class NotificationsController {
     if (authContext !== principal.session.authContext) {
       throw new AppError({
         status: 409,
-        code: 'AUTH_CONTEXT_MISMATCH',
+        code: ERROR_CODES.AUTH_CONTEXT_MISMATCH,
         message: '登录状态已变化，请重新进入',
       });
     }
@@ -131,10 +120,9 @@ export class NotificationsController {
   ) {
     const result = await this.inbox.listUserNotifications(request.principal!, {
       status: parseReadStatus(status),
-      category: category?.trim() || undefined,
-      keyword: keyword?.trim() || undefined,
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
+      category: parseOptionalText(category),
+      keyword: parseOptionalText(keyword),
+      ...parsePagination({ page, pageSize }),
     });
     return { data: result };
   }
@@ -213,7 +201,7 @@ export class NotificationsController {
     if (scope !== 'users' && scope !== 'roles') {
       throw new AppError({
         status: 400,
-        code: 'INVALID_SCOPE',
+        code: ERROR_CODES.INVALID_SCOPE,
         message: '请选择角色或用户',
       });
     }
@@ -221,8 +209,7 @@ export class NotificationsController {
       scope,
       {
         keyword: keyword?.trim(),
-        page: parsePositiveInt(page, 1, 10_000),
-        pageSize: parsePositiveInt(pageSize, 20, 100),
+        ...parsePagination({ page, pageSize }),
       },
       request.principal!,
     );
@@ -245,10 +232,9 @@ export class NotificationsController {
   ) {
     const result = await this.inbox.listAnnouncements(
       {
-        category: category?.trim() || undefined,
-        keyword: keyword?.trim() || undefined,
-        page: parsePositiveInt(page, 1, 10_000),
-        pageSize: parsePositiveInt(pageSize, 20, 100),
+        category: parseOptionalText(category),
+        keyword: parseOptionalText(keyword),
+        ...parsePagination({ page, pageSize }),
       },
       request.principal!,
     );
@@ -272,10 +258,7 @@ export class NotificationsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const title = typeof input.title === 'string' ? input.title.trim() : '';
     const content =
       typeof input.content === 'string' ? input.content.trim() : '';
@@ -294,18 +277,18 @@ export class NotificationsController {
         ? input.linkUrl.trim()
         : null;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!title || title.length > 120) {
-      fieldErrors.title = '公告标题不能为空且不超过 120 个字符';
+      validation.errors.title = '公告标题不能为空且不超过 120 个字符';
     }
     if (!content || content.length > 5000) {
-      fieldErrors.content = '公告内容不能为空且不超过 5000 个字符';
+      validation.errors.content = '公告内容不能为空且不超过 5000 个字符';
     }
     if (category.length > 64) {
-      fieldErrors.category = '通知分类长度不能超过 64 个字符';
+      validation.errors.category = '通知分类长度不能超过 64 个字符';
     }
     if (targetScope !== 'all' && !targetIds.length) {
-      fieldErrors.targetIds =
+      validation.errors.targetIds =
         targetScope === 'roles'
           ? '请至少选择一个目标角色'
           : targetScope === 'departments'
@@ -313,16 +296,9 @@ export class NotificationsController {
             : '请至少选择一个目标用户';
     }
     if (linkUrl && (!linkUrl.startsWith('/') || linkUrl.length > 255)) {
-      fieldErrors.linkUrl = '站内链接须以 / 开头且不超过 255 个字符';
+      validation.errors.linkUrl = '站内链接须以 / 开头且不超过 255 个字符';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '公告参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('公告参数校验未通过');
 
     const created = await this.inbox.publishAnnouncement(
       {

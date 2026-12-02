@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { checkDepartment } from './data-scope.js';
 import { importRows, importText, importEnabled } from './batch-import.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -118,7 +119,7 @@ export class UsersAdminService {
     if (!revoked) {
       throw new AppError({
         status: 404,
-        code: 'SESSION_NOT_FOUND',
+        code: ERROR_CODES.SESSION_NOT_FOUND,
         message: '会话不存在或已失效',
       });
     }
@@ -212,7 +213,7 @@ export class UsersAdminService {
     if (!user) {
       throw new AppError({
         status: 404,
-        code: 'USER_NOT_FOUND',
+        code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     }
@@ -240,7 +241,7 @@ export class UsersAdminService {
         )
           throw new AppError({
             status: 400,
-            code: 'VALIDATION_FAILED',
+            code: ERROR_CODES.VALIDATION_FAILED,
             message: '用户名或邮箱格式无效',
           });
         const roleId = await this.access.idForCode(roleCode, manager);
@@ -250,7 +251,7 @@ export class UsersAdminService {
         if (!roleId || (departmentCode && !departmentId))
           throw new AppError({
             status: 400,
-            code: 'INVALID_REFERENCE',
+            code: ERROR_CODES.INVALID_REFERENCE,
             message: !roleId ? '角色编码不存在' : '部门编码不存在',
           });
         const issued = await this.createAdminUser(
@@ -313,7 +314,7 @@ export class UsersAdminService {
       if (!lockedRole) {
         throw new AppError({
           status: 400,
-          code: 'ROLE_NOT_FOUND',
+          code: ERROR_CODES.ROLE_NOT_FOUND,
           message: '所选角色不存在',
           fieldErrors: { roleId: '所选角色不存在' },
         });
@@ -327,7 +328,7 @@ export class UsersAdminService {
         if (!resolvedDepartment) {
           throw new AppError({
             status: 400,
-            code: 'DEPARTMENT_NOT_FOUND',
+            code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
             message: '所选部门不存在',
             fieldErrors: { departmentId: '所选部门不存在' },
           });
@@ -407,7 +408,7 @@ export class UsersAdminService {
         if (!nextRole) {
           throw new AppError({
             status: 400,
-            code: 'ROLE_NOT_FOUND',
+            code: ERROR_CODES.ROLE_NOT_FOUND,
             message: '所选角色不存在',
             fieldErrors: { roleId: '所选角色不存在' },
           });
@@ -421,7 +422,7 @@ export class UsersAdminService {
           if (!resolvedDepartment) {
             throw new AppError({
               status: 400,
-              code: 'DEPARTMENT_NOT_FOUND',
+              code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
               message: '所选部门不存在',
               fieldErrors: { departmentId: '所选部门不存在' },
             });
@@ -431,7 +432,7 @@ export class UsersAdminService {
         if (!target) {
           throw new AppError({
             status: 404,
-            code: 'USER_NOT_FOUND',
+            code: ERROR_CODES.USER_NOT_FOUND,
             message: '用户不存在',
           });
         }
@@ -443,7 +444,7 @@ export class UsersAdminService {
         if (isSelf && (!input.enabled || !willBeSuperAdmin)) {
           throw new AppError({
             status: 409,
-            code: 'SELF_MODIFICATION_FORBIDDEN',
+            code: ERROR_CODES.SELF_MODIFICATION_FORBIDDEN,
             message: '超级管理员不能停用或降级自己',
           });
         }
@@ -459,7 +460,7 @@ export class UsersAdminService {
           if (remaining <= 1) {
             throw new AppError({
               status: 409,
-              code: 'LAST_SUPER_ADMIN',
+              code: ERROR_CODES.LAST_SUPER_ADMIN,
               message: '系统至少需要保留一个启用的超级管理员',
             });
           }
@@ -525,7 +526,7 @@ export class UsersAdminService {
     if (actor?.user.id === targetId) {
       throw new AppError({
         status: 409,
-        code: 'SELF_MODIFICATION_FORBIDDEN',
+        code: ERROR_CODES.SELF_MODIFICATION_FORBIDDEN,
         message: '请在个人中心修改自己的密码',
       });
     }
@@ -539,7 +540,7 @@ export class UsersAdminService {
       if (!found) {
         throw new AppError({
           status: 404,
-          code: 'USER_NOT_FOUND',
+          code: ERROR_CODES.USER_NOT_FOUND,
           message: '用户不存在',
         });
       }
@@ -594,7 +595,7 @@ export class UsersAdminService {
     if (actor.user.id === targetId) {
       throw new AppError({
         status: 409,
-        code: 'SELF_MODIFICATION_FORBIDDEN',
+        code: ERROR_CODES.SELF_MODIFICATION_FORBIDDEN,
         message: '超级管理员不能删除自己',
       });
     }
@@ -605,7 +606,7 @@ export class UsersAdminService {
       if (!target) {
         throw new AppError({
           status: 404,
-          code: 'USER_NOT_FOUND',
+          code: ERROR_CODES.USER_NOT_FOUND,
           message: '用户不存在',
         });
       }
@@ -617,7 +618,7 @@ export class UsersAdminService {
         if (remaining <= 1) {
           throw new AppError({
             status: 409,
-            code: 'LAST_SUPER_ADMIN',
+            code: ERROR_CODES.LAST_SUPER_ADMIN,
             message: '系统至少需要保留一个启用的超级管理员',
           });
         }
@@ -689,7 +690,7 @@ export class UsersAdminService {
       if (!user || user.roleId !== superAdminRole.id) {
         throw new AppError({
           status: 404,
-          code: 'SUPER_ADMIN_NOT_FOUND',
+          code: ERROR_CODES.SUPER_ADMIN_NOT_FOUND,
           message: '指定的超级管理员账号不存在',
         });
       }

@@ -1,3 +1,10 @@
+import {
+  asRecord,
+  parseBooleanFlag,
+  parseOptionalText,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import { StoredFileDto } from '../../openapi/files.dto.js';
 import {
@@ -41,17 +48,6 @@ interface UploadedMultipartFile {
   readonly mimetype: string;
   readonly buffer: Buffer;
   readonly size: number;
-}
-
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
 }
 
 function decodeOriginalName(raw: string): string {
@@ -112,14 +108,11 @@ export class FilesController {
     if (!file) {
       throw new AppError({
         status: 400,
-        code: 'FILE_REQUIRED',
+        code: ERROR_CODES.FILE_REQUIRED,
         message: '请选择需要上传的文件',
       });
     }
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const category =
       typeof input.category === 'string' && input.category.trim()
         ? input.category.trim()
@@ -166,7 +159,7 @@ export class FilesController {
       id,
       request.principal!,
     );
-    const isDownload = download === '1' || download === 'true';
+    const isDownload = parseBooleanFlag(download);
     const dispositionType = isDownload ? 'attachment' : 'inline';
     const encodedName = encodeURIComponent(file.originalName);
 
@@ -199,11 +192,10 @@ export class FilesController {
   ) {
     const result = await this.fileAdmin.listStoredFiles(
       {
-        keyword: keyword?.trim() || undefined,
-        category: category?.trim() || undefined,
-        mimePrefix: mimePrefix?.trim() || undefined,
-        page: parsePositiveInt(page, 1, 10_000),
-        pageSize: parsePositiveInt(pageSize, 20, 100),
+        keyword: parseOptionalText(keyword),
+        category: parseOptionalText(category),
+        mimePrefix: parseOptionalText(mimePrefix),
+        ...parsePagination({ page, pageSize }),
       },
       request.principal!,
     );

@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { importRows, importText, importEnabled } from './batch-import.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -194,7 +195,7 @@ export class DictsAdminService {
         )
           throw new AppError({
             status: 400,
-            code: 'VALIDATION_FAILED',
+            code: ERROR_CODES.VALIDATION_FAILED,
             message: '排序须在 -9999 到 9999 之间',
             fieldErrors: { sortOrder: '排序无效' },
           });

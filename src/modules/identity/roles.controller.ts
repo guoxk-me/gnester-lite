@@ -1,3 +1,9 @@
+import {
+  asRecord,
+  FieldValidator,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import {
   CreateRoleDto,
@@ -24,17 +30,6 @@ import { SuperAdminOnly } from '../../common/auth-decorators.js';
 import type { PermissionGrant } from '../access/access.types.js';
 import { RolesAdminService } from './roles-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
-
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
 
 function parsePermissions(raw: unknown): PermissionGrant[] {
   if (!Array.isArray(raw)) return [];
@@ -84,8 +79,7 @@ export class RolesController {
   ) {
     const result = await this.roles.listRoles({
       keyword,
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
+      ...parsePagination({ page, pageSize }),
     });
     return { data: result };
   }
@@ -101,31 +95,21 @@ export class RolesController {
   @ApiData(RoleDto, 201)
   @ApiBody({ type: CreateRoleDto })
   async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const code = typeof input.code === 'string' ? input.code.trim() : '';
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const description =
       typeof input.description === 'string' ? input.description : '';
     const permissions = parsePermissions(input.permissions);
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!code || !/^[a-z][a-z0-9_-]{1,63}$/.test(code)) {
-      fieldErrors.code = '角色编码须以小写字母开头，长度 2-64 位';
+      validation.errors.code = '角色编码须以小写字母开头，长度 2-64 位';
     }
     if (!name || name.length > 64) {
-      fieldErrors.name = '角色名称不能为空且不超过 64 个字符';
+      validation.errors.name = '角色名称不能为空且不超过 64 个字符';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '角色参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('角色参数校验未通过');
 
     const created = await this.roles.createRole(
       {
@@ -148,10 +132,7 @@ export class RolesController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const description =
       typeof input.description === 'string' ? input.description : '';
@@ -160,7 +141,7 @@ export class RolesController {
     if (!name || name.length > 64) {
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '角色名称不能为空且不超过 64 个字符',
         fieldErrors: { name: '角色名称不能为空且不超过 64 个字符' },
       });

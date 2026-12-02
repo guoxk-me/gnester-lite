@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../common/app-error.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -53,13 +54,13 @@ export class FilesAdminService {
     if (!policy.allowedMimeTypes.includes(input.mimeType.toLowerCase()))
       throw new AppError({
         status: 400,
-        code: 'FILE_TYPE_NOT_ALLOWED',
+        code: ERROR_CODES.FILE_TYPE_NOT_ALLOWED,
         message: '系统设置不允许此文件类型',
       });
     if (input.buffer.length > policy.maxFileSizeMb * 1048576)
       throw new AppError({
         status: 413,
-        code: 'FILE_TOO_LARGE',
+        code: ERROR_CODES.FILE_TOO_LARGE,
         message: '文件超过系统设置的上传上限',
       });
     return this.files.uploadFile({

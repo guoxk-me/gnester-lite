@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -184,7 +185,7 @@ export class UsersService {
     if (conflict) {
       throw new AppError({
         status: 409,
-        code: 'USERNAME_CONFLICT',
+        code: ERROR_CODES.USERNAME_CONFLICT,
         message: '用户名已存在',
         fieldErrors: { username: '用户名已存在' },
       });
@@ -214,7 +215,7 @@ export class UsersService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'USER_NOT_FOUND',
+        code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     }
@@ -239,7 +240,7 @@ export class UsersService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'USER_NOT_FOUND',
+        code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     }
@@ -260,7 +261,7 @@ export class UsersService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'USER_NOT_FOUND',
+        code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     }
@@ -278,7 +279,7 @@ export class UsersService {
     if (!result.affected) {
       throw new AppError({
         status: 404,
-        code: 'USER_NOT_FOUND',
+        code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     }

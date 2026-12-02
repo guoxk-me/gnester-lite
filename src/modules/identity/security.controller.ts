@@ -1,3 +1,4 @@
+import { parsePagination } from '../../common/request-parsers.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import { AuditLogDto, LoginSecurityDto } from '../../openapi/governance.dto.js';
 import {
@@ -48,8 +49,6 @@ export class SecurityController {
     @Req() request: AuthenticatedRequest,
     @Query() query: Record<string, string>,
   ) {
-    const page = Number(query.page),
-      pageSize = Number(query.pageSize);
     return {
       data: await this.governance.listAuditLogs(
         {
@@ -60,12 +59,7 @@ export class SecurityController {
           reason: query.reason,
           dateFrom: query.dateFrom,
           dateTo: query.dateTo,
-          page:
-            Number.isSafeInteger(page) && page > 0 ? Math.min(page, 10000) : 1,
-          pageSize:
-            Number.isSafeInteger(pageSize) && pageSize > 0
-              ? Math.min(pageSize, 100)
-              : 20,
+          ...parsePagination(query, { safeInteger: true }),
         },
         request.principal!,
       ),

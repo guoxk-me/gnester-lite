@@ -1,3 +1,10 @@
+import {
+  asRecord,
+  FieldValidator,
+  parseBooleanFlag,
+  parseOptionalText,
+  parsePagination,
+} from '../../common/request-parsers.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import {
   AdminUserDto,
@@ -23,21 +30,9 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { AppError } from '../../common/app-error.js';
 import { SuperAdminOnly } from '../../common/auth-decorators.js';
 import { UsersAdminService } from './users-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
-
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
 
 @SuperAdminOnly()
 @ApiTags('users')
@@ -65,11 +60,10 @@ export class UsersController {
   ) {
     const result = await this.usersAdmin.listUsers({
       keyword,
-      enabledOnly: enabledOnly === 'true' || enabledOnly === '1',
-      roleId: roleId?.trim() || undefined,
-      departmentId: departmentId?.trim() || undefined,
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
+      enabledOnly: parseBooleanFlag(enabledOnly),
+      roleId: parseOptionalText(roleId),
+      departmentId: parseOptionalText(departmentId),
+      ...parsePagination({ page, pageSize }),
     });
     return { data: result };
   }
@@ -97,10 +91,7 @@ export class UsersController {
   @ApiData(CreatedUserDto, 201)
   @ApiBody({ type: CreateUserDto })
   async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const username =
       typeof input.username === 'string' ? input.username.trim() : '';
     const displayName =
@@ -122,27 +113,20 @@ export class UsersController {
           ? input.email.trim()
           : null;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!username || username.length > 64) {
-      fieldErrors.username = '用户名不能为空且不超过 64 个字符';
+      validation.errors.username = '用户名不能为空且不超过 64 个字符';
     }
     if (!displayName || displayName.length > 64) {
-      fieldErrors.displayName = '姓名不能为空且不超过 64 个字符';
+      validation.errors.displayName = '姓名不能为空且不超过 64 个字符';
     }
     if (!roleId) {
-      fieldErrors.roleId = '请选择角色';
+      validation.errors.roleId = '请选择角色';
     }
     if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      fieldErrors.email = '请输入有效的邮箱地址';
+      validation.errors.email = '请输入有效的邮箱地址';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '用户参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('用户参数校验未通过');
 
     const created = await this.usersAdmin.createAdminUser(
       {
@@ -166,10 +150,7 @@ export class UsersController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const displayName =
       typeof input.displayName === 'string' ? input.displayName.trim() : '';
     const roleId = typeof input.roleId === 'string' ? input.roleId.trim() : '';
@@ -189,24 +170,17 @@ export class UsersController {
           ? input.email.trim()
           : null;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!displayName || displayName.length > 64) {
-      fieldErrors.displayName = '姓名不能为空且不超过 64 个字符';
+      validation.errors.displayName = '姓名不能为空且不超过 64 个字符';
     }
     if (!roleId) {
-      fieldErrors.roleId = '请选择角色';
+      validation.errors.roleId = '请选择角色';
     }
     if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      fieldErrors.email = '请输入有效的邮箱地址';
+      validation.errors.email = '请输入有效的邮箱地址';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '用户参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('用户参数校验未通过');
 
     const updated = await this.usersAdmin.updateAdminUser(
       request.principal!,

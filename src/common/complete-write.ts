@@ -1,3 +1,4 @@
+import { ERROR_CODES } from './error-codes.js';
 import type { EntityManager } from 'typeorm';
 import { AppError } from './app-error.js';
 import { CompletedWrite } from './completed-write.entity.js';
@@ -13,7 +14,7 @@ export function readOperationId(
   ) {
     throw new AppError({
       status: 400,
-      code: 'INVALID_OPERATION_ID',
+      code: ERROR_CODES.INVALID_OPERATION_ID,
       message: '操作标识须为 UUID v4',
     });
   }
@@ -42,14 +43,14 @@ export async function completeWrite<T extends { id: string }>(
     if (receipt.fingerprint !== fingerprint)
       throw new AppError({
         status: 409,
-        code: 'OPERATION_CONTENT_CHANGED',
+        code: ERROR_CODES.OPERATION_CONTENT_CHANGED,
         message: '该操作标识已用于不同内容',
       });
     const saved = await read(receipt.resourceId);
     if (!saved)
       throw new AppError({
         status: 410,
-        code: 'OPERATION_RESOURCE_REMOVED',
+        code: ERROR_CODES.OPERATION_RESOURCE_REMOVED,
         message: '原操作已完成，对应记录已删除',
       });
     return { saved, created: false };

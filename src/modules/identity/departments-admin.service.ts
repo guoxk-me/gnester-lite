@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { checkDepartment, checkOwner } from './data-scope.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -90,7 +91,7 @@ export class DepartmentsAdminService {
       if (!leaderUser) {
         throw new AppError({
           status: 400,
-          code: 'LEADER_USER_NOT_FOUND',
+          code: ERROR_CODES.LEADER_USER_NOT_FOUND,
           message: '所选部门负责人不存在',
           fieldErrors: { leaderUserId: '所选部门负责人不存在' },
         });
@@ -148,7 +149,7 @@ export class DepartmentsAdminService {
       if (!leaderUser) {
         throw new AppError({
           status: 400,
-          code: 'LEADER_USER_NOT_FOUND',
+          code: ERROR_CODES.LEADER_USER_NOT_FOUND,
           message: '所选部门负责人不存在',
           fieldErrors: { leaderUserId: '所选部门负责人不存在' },
         });
@@ -221,7 +222,7 @@ export class DepartmentsAdminService {
     if (!uniqueIds.length || uniqueIds.length > 100) {
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '请选择 1 至 100 名成员进行部门调整',
       });
     }
@@ -237,7 +238,7 @@ export class DepartmentsAdminService {
           if (!resolvedDepartment) {
             throw new AppError({
               status: 400,
-              code: 'DEPARTMENT_NOT_FOUND',
+              code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
               message: '目标部门不存在',
             });
           }
@@ -246,7 +247,7 @@ export class DepartmentsAdminService {
         if (foundUsers.size !== uniqueIds.length) {
           throw new AppError({
             status: 404,
-            code: 'USER_NOT_FOUND',
+            code: ERROR_CODES.USER_NOT_FOUND,
             message: '部分所选用户不存在',
           });
         }
@@ -325,7 +326,7 @@ export class DepartmentsAdminService {
     if (assignedUsers > 0) {
       throw new AppError({
         status: 409,
-        code: 'DEPARTMENT_IN_USE',
+        code: ERROR_CODES.DEPARTMENT_IN_USE,
         message: '该部门仍有关联用户，请先调整用户部门后再删除',
       });
     }

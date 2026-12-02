@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -181,7 +182,7 @@ export class DepartmentsService {
       if (!parent) {
         throw new AppError({
           status: 400,
-          code: 'PARENT_DEPARTMENT_NOT_FOUND',
+          code: ERROR_CODES.PARENT_DEPARTMENT_NOT_FOUND,
           message: '所选上级部门不存在',
           fieldErrors: { parentId: '所选上级部门不存在' },
         });
@@ -206,7 +207,7 @@ export class DepartmentsService {
       if (isPgUniqueViolation(error)) {
         throw new AppError({
           status: 409,
-          code: 'DEPARTMENT_CODE_EXISTS',
+          code: ERROR_CODES.DEPARTMENT_CODE_EXISTS,
           message: '部门编码已存在',
           fieldErrors: { code: '部门编码已存在' },
         });
@@ -223,7 +224,7 @@ export class DepartmentsService {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'DEPARTMENT_NOT_FOUND',
+        code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
         message: '部门不存在',
       });
     }
@@ -232,7 +233,7 @@ export class DepartmentsService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'DEPARTMENT_NOT_FOUND',
+        code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
         message: '部门不存在',
       });
     }
@@ -241,7 +242,7 @@ export class DepartmentsService {
       if (input.parentId === id) {
         throw new AppError({
           status: 400,
-          code: 'DEPARTMENT_CYCLE_FORBIDDEN',
+          code: ERROR_CODES.DEPARTMENT_CYCLE_FORBIDDEN,
           message: '不能将上级部门设置为自身',
           fieldErrors: { parentId: '不能将上级部门设置为自身' },
         });
@@ -250,7 +251,7 @@ export class DepartmentsService {
       if (!parent) {
         throw new AppError({
           status: 400,
-          code: 'PARENT_DEPARTMENT_NOT_FOUND',
+          code: ERROR_CODES.PARENT_DEPARTMENT_NOT_FOUND,
           message: '所选上级部门不存在',
           fieldErrors: { parentId: '所选上级部门不存在' },
         });
@@ -259,7 +260,7 @@ export class DepartmentsService {
       if (subtreeIds.includes(input.parentId)) {
         throw new AppError({
           status: 400,
-          code: 'DEPARTMENT_CYCLE_FORBIDDEN',
+          code: ERROR_CODES.DEPARTMENT_CYCLE_FORBIDDEN,
           message: '不能将上级部门设置为当前部门的子部门',
           fieldErrors: { parentId: '不能将上级部门设置为当前部门的子部门' },
         });
@@ -288,7 +289,7 @@ export class DepartmentsService {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'DEPARTMENT_NOT_FOUND',
+        code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
         message: '部门不存在',
       });
     }
@@ -297,7 +298,7 @@ export class DepartmentsService {
     if (!target) {
       throw new AppError({
         status: 404,
-        code: 'DEPARTMENT_NOT_FOUND',
+        code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
         message: '部门不存在',
       });
     }
@@ -315,7 +316,7 @@ export class DepartmentsService {
     if (allowedIds && siblings.some((dept) => !allowedIds.includes(dept.id)))
       throw new AppError({
         status: 403,
-        code: 'DATA_SCOPE_DENIED',
+        code: ERROR_CODES.DATA_SCOPE_DENIED,
         message: '排序涉及范围外的同级部门',
       });
     const index = siblings.findIndex((item) => item.id === id);
@@ -352,7 +353,7 @@ export class DepartmentsService {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'DEPARTMENT_NOT_FOUND',
+        code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
         message: '部门不存在',
       });
     }
@@ -361,7 +362,7 @@ export class DepartmentsService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'DEPARTMENT_NOT_FOUND',
+        code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
         message: '部门不存在',
       });
     }
@@ -369,7 +370,7 @@ export class DepartmentsService {
     if (childCount > 0) {
       throw new AppError({
         status: 409,
-        code: 'DEPARTMENT_HAS_CHILDREN',
+        code: ERROR_CODES.DEPARTMENT_HAS_CHILDREN,
         message: '该部门下仍有子部门，请先移除子部门后再删除',
       });
     }

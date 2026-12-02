@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -38,7 +39,7 @@ export class RolesAdminService {
     if (!role) {
       throw new AppError({
         status: 404,
-        code: 'ROLE_NOT_FOUND',
+        code: ERROR_CODES.ROLE_NOT_FOUND,
         message: '角色不存在',
       });
     }
@@ -109,14 +110,14 @@ export class RolesAdminService {
       if (!role) {
         throw new AppError({
           status: 404,
-          code: 'ROLE_NOT_FOUND',
+          code: ERROR_CODES.ROLE_NOT_FOUND,
           message: '角色不存在',
         });
       }
       if (role.isSystem) {
         throw new AppError({
           status: 403,
-          code: 'SYSTEM_ROLE_PROTECTED',
+          code: ERROR_CODES.SYSTEM_ROLE_PROTECTED,
           message: '内置超级管理员角色不可删除',
         });
       }
@@ -124,7 +125,7 @@ export class RolesAdminService {
       if (assigned > 0) {
         throw new AppError({
           status: 409,
-          code: 'ROLE_IN_USE',
+          code: ERROR_CODES.ROLE_IN_USE,
           message: '该角色仍有关联用户，请先调整用户角色后再删除',
         });
       }

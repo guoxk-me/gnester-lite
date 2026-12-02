@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import { DashboardDto } from '../../openapi/governance.dto.js';
 import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
@@ -21,7 +22,7 @@ export class DashboardController {
     if (days !== undefined && days !== '7' && days !== '30')
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '统计周期必须是 7 或 30 天',
       });
     return {

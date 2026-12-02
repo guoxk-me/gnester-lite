@@ -64,7 +64,8 @@ export class AuditService {
     manager?: EntityManager,
   ): Promise<AuditLogRecord> {
     const repository = this.repo(manager);
-    const entity = repository.create({
+    // AI modified: pass plain column values to the insert and hydrate the returned record once.
+    const columns = {
       actorUserId: input.actorUserId ?? null,
       actorUsername: input.actorUsername.slice(0, 64),
       actorDisplayName: (input.actorDisplayName ?? '').slice(0, 64),
@@ -76,22 +77,22 @@ export class AuditService {
       ipAddress: (input.ipAddress ?? '').slice(0, 64),
       userAgent: (input.userAgent ?? '').slice(0, 255),
       detail: input.detail ?? {},
-    });
+    };
     // AI modified: order failures and resets by the database clock after acquiring the account lock.
     // PostgreSQL's default now() dates concurrent attempts at transaction start, before the wait.
     const inserted = await repository
       .createQueryBuilder()
       .insert()
       .values({
-        ...entity,
+        ...columns,
         detail: () => ':auditDetail',
         createdAt: () => 'clock_timestamp()',
       })
-      .setParameter('auditDetail', entity.detail)
+      .setParameter('auditDetail', columns.detail)
       .returning(['id', 'createdAt'])
       .execute();
     return toAuditLogRecord(
-      repository.merge(entity, inserted.generatedMaps[0]!),
+      repository.merge(repository.create(columns), inserted.generatedMaps[0]!),
     );
   }
 

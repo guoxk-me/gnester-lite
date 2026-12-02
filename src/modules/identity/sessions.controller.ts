@@ -1,3 +1,4 @@
+import { parsePagination } from '../../common/request-parsers.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import { AdminSessionDto } from '../../openapi/sessions.dto.js';
 import { ApiQuery, ApiTags } from '@nestjs/swagger';
@@ -18,17 +19,6 @@ import { formatClearedSessionCookie } from '../../common/tokens.js';
 import type { HttpConfiguration } from '../../config/configuration.js';
 import { UsersAdminService } from './users-admin.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
-
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
 
 @SuperAdminOnly()
 @ApiTags('sessions')
@@ -53,8 +43,7 @@ export class AdminSessionsController {
   ) {
     const result = await this.usersAdmin.listAdminSessions(request.principal!, {
       keyword,
-      page: parsePositiveInt(page, 1, 10_000),
-      pageSize: parsePositiveInt(pageSize, 20, 100),
+      ...parsePagination({ page, pageSize }),
     });
     return { data: result };
   }

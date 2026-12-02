@@ -238,3 +238,5 @@ pnpm verify:all   # 上述全部 + 真实隔离数据库、迁移和 ESM 启停
 开发和测试环境提供 `/docs` 与 `/docs-json`。仓库中的 [openapi.json](openapi.json) 包含管理接口的请求、响应、筛选参数，以及文件、CSV 和 SSE 的媒体类型。
 
 `pnpm run openapi:export` 在离线模式重新生成快照。CI 通过 `pnpm run openapi:check` 比对快照，运行时无需连接数据库。要输出到其他位置，可在构建后执行 `node dist/commands/openapi-export.js --out <path>`。
+
+开发检出执行 `pnpm install` 后，Husky 会在提交前运行静态检查。紧急情况下可使用 `git commit --no-verify` 跳过本次检查。

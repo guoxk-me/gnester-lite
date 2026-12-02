@@ -1,3 +1,4 @@
+import { parsePagination } from '../../common/request-parsers.js';
 import type { Response } from 'express';
 import { ApiData } from '../../openapi/admin-response.js';
 import { AuditLogDto } from '../../openapi/governance.dto.js';
@@ -7,17 +8,6 @@ import { Controller, Get, Inject, Query, Req, Res } from '@nestjs/common';
 import { RequirePermission } from '../../common/auth-decorators.js';
 import type { AuditStatus } from '../audit/audit.types.js';
 import { GovernanceService } from './governance.service.js';
-
-function parsePositiveInt(
-  raw: string | undefined,
-  fallback: number,
-  max: number,
-): number {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
 
 @RequirePermission('read', 'AuditLog')
 @ApiTags('audit-logs')
@@ -55,8 +45,7 @@ export class AuditLogsController {
         status: parsedStatus,
         dateFrom,
         dateTo,
-        page: parsePositiveInt(page, 1, 10_000),
-        pageSize: parsePositiveInt(pageSize, 20, 100),
+        ...parsePagination({ page, pageSize }),
       },
       request.principal!,
     );

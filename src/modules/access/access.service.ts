@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
@@ -59,7 +60,7 @@ export class AccessService {
       if (!ALLOWED_CUSTOM_PERMISSION_KEYS.has(key)) {
         throw new AppError({
           status: 400,
-          code: 'INVALID_PERMISSION',
+          code: ERROR_CODES.INVALID_PERMISSION,
           message: `不允许授予权限：${key}`,
           fieldErrors: { permissions: `不允许授予权限：${key}` },
         });
@@ -196,7 +197,7 @@ export class AccessService {
     if (code === SUPER_ADMIN_ROLE_CODE) {
       throw new AppError({
         status: 400,
-        code: 'RESERVED_ROLE_CODE',
+        code: ERROR_CODES.RESERVED_ROLE_CODE,
         message: '角色编码为系统保留值',
         fieldErrors: { code: '角色编码为系统保留值' },
       });
@@ -210,7 +211,7 @@ export class AccessService {
       const field = conflict.code === code ? 'code' : 'name';
       throw new AppError({
         status: 409,
-        code: 'ROLE_CONFLICT',
+        code: ERROR_CODES.ROLE_CONFLICT,
         message: field === 'code' ? '角色编码已存在' : '角色名称已存在',
         fieldErrors: {
           [field]: field === 'code' ? '角色编码已存在' : '角色名称已存在',
@@ -240,14 +241,14 @@ export class AccessService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'ROLE_NOT_FOUND',
+        code: ERROR_CODES.ROLE_NOT_FOUND,
         message: '角色不存在',
       });
     }
     if (entity.isSystem) {
       throw new AppError({
         status: 403,
-        code: 'SYSTEM_ROLE_PROTECTED',
+        code: ERROR_CODES.SYSTEM_ROLE_PROTECTED,
         message: '内置超级管理员角色受保护，不可修改权限',
       });
     }
@@ -260,7 +261,7 @@ export class AccessService {
     if (duplicate) {
       throw new AppError({
         status: 409,
-        code: 'ROLE_CONFLICT',
+        code: ERROR_CODES.ROLE_CONFLICT,
         message: '角色名称已存在',
         fieldErrors: { name: '角色名称已存在' },
       });
@@ -282,14 +283,14 @@ export class AccessService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'ROLE_NOT_FOUND',
+        code: ERROR_CODES.ROLE_NOT_FOUND,
         message: '角色不存在',
       });
     }
     if (entity.isSystem) {
       throw new AppError({
         status: 403,
-        code: 'SYSTEM_ROLE_PROTECTED',
+        code: ERROR_CODES.SYSTEM_ROLE_PROTECTED,
         message: '内置超级管理员角色不可删除',
       });
     }

@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { AppError } from '../../common/app-error.js';
 import { DATA_SCOPES, type DataScope } from '../access/access.types.js';
 export interface ResolvedDataScope {
@@ -8,7 +9,7 @@ export interface ResolvedDataScope {
 export function denied(): never {
   throw new AppError({
     status: 403,
-    code: 'DATA_SCOPE_DENIED',
+    code: ERROR_CODES.DATA_SCOPE_DENIED,
     message: '当前数据范围不允许访问该记录',
   });
 }
@@ -41,7 +42,7 @@ export function readRoleScope(input: Record<string, unknown>): {
   if (!mode)
     throw new AppError({
       status: 400,
-      code: 'VALIDATION_FAILED',
+      code: ERROR_CODES.VALIDATION_FAILED,
       message: '数据范围无效',
     });
   if (mode !== 'custom') return { dataScope: mode, customDeptIds: [] };
@@ -57,7 +58,7 @@ export function readRoleScope(input: Record<string, unknown>): {
   )
     throw new AppError({
       status: 400,
-      code: 'VALIDATION_FAILED',
+      code: ERROR_CODES.VALIDATION_FAILED,
       message: '请选择有效部门',
     });
   return { dataScope: mode, customDeptIds: [...new Set<string>(ids)] };

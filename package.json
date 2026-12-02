@@ -19,8 +19,8 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node scripts/start-production.mjs",
-    "lint": "oxlint src/ test/",
-    "lint:fix": "oxlint --fix src/ test/",
+    "lint": "oxlint --type-aware src/ test/",
+    "lint:fix": "oxlint --type-aware --fix src/ test/",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
@@ -39,7 +39,8 @@
     "verify:all": "pnpm verify && pnpm test:integration",
     "openapi:export": "pnpm build && node dist/commands/openapi-export.js",
     "openapi:check": "pnpm build && node dist/commands/openapi-export.js --check",
-    "maintenance:cleanup": "pnpm --silent build && node dist/commands/maintenance-cleanup.js"
+    "maintenance:cleanup": "pnpm --silent build && node dist/commands/maintenance-cleanup.js",
+    "prepare": "node -e \"if (!process.env.CI && process.env.NODE_ENV !== 'production' && process.env.HUSKY !== '0' && require('node:fs').existsSync('.git') && require('node:fs').existsSync('node_modules/husky/bin.js')) require('node:child_process').execFileSync(process.execPath, ['node_modules/husky/bin.js'], {stdio: 'inherit'})\""
   },
   "dependencies": {
     "@aws-sdk/client-s3": "catalog:",
@@ -74,6 +75,8 @@
     "source-map-support": "catalog:",
     "supertest": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "husky": "catalog:",
+    "oxlint-tsgolint": "catalog:"
   }
 }

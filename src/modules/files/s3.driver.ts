@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -39,7 +40,7 @@ export class S3StorageDriver implements StorageDriver {
       if (error instanceof Error && error.name === 'NoSuchKey') {
         throw new AppError({
           status: 404,
-          code: 'FILE_NOT_FOUND',
+          code: ERROR_CODES.FILE_NOT_FOUND,
           message: '文件内容不存在',
         });
       }

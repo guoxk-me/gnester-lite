@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { S3Client } from '@aws-sdk/client-s3';
 import { S3StorageDriver } from './s3.driver.js';
 import { completeWrite } from '../../common/complete-write.js';
@@ -111,7 +112,7 @@ export class FilesService {
     if (name === 's3' && this.s3) return this.s3;
     throw new AppError({
       status: 503,
-      code: 'FILE_STORAGE_UNAVAILABLE',
+      code: ERROR_CODES.FILE_STORAGE_UNAVAILABLE,
       message: '文件存储服务暂不可用',
     });
   }
@@ -137,14 +138,14 @@ export class FilesService {
     if (!ALLOWED_MIME_SET.has(mimeType)) {
       throw new AppError({
         status: 400,
-        code: 'FILE_TYPE_NOT_ALLOWED',
+        code: ERROR_CODES.FILE_TYPE_NOT_ALLOWED,
         message: `不支持的文件类型：${mimeType || 'unknown'}`,
       });
     }
     if (!input.buffer.length) {
       throw new AppError({
         status: 400,
-        code: 'FILE_EMPTY',
+        code: ERROR_CODES.FILE_EMPTY,
         message: '上传文件不能为空',
       });
     }
@@ -152,7 +153,7 @@ export class FilesService {
       const maxMb = Math.round(this.storage.maxFileSizeBytes / (1024 * 1024));
       throw new AppError({
         status: 413,
-        code: 'FILE_TOO_LARGE',
+        code: ERROR_CODES.FILE_TOO_LARGE,
         message: `文件大小不能超过 ${maxMb} MB`,
       });
     }
@@ -259,7 +260,7 @@ export class FilesService {
     ) {
       throw new AppError({
         status: 400,
-        code: 'INVALID_AVATAR_FILE',
+        code: ERROR_CODES.INVALID_AVATAR_FILE,
         message: '请选择已上传的图片作为头像',
       });
     }
@@ -272,7 +273,7 @@ export class FilesService {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'FILE_NOT_FOUND',
+        code: ERROR_CODES.FILE_NOT_FOUND,
         message: '文件不存在',
       });
     }
@@ -280,7 +281,7 @@ export class FilesService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'FILE_NOT_FOUND',
+        code: ERROR_CODES.FILE_NOT_FOUND,
         message: '文件不存在',
       });
     }
@@ -290,7 +291,7 @@ export class FilesService {
     )
       throw new AppError({
         status: 403,
-        code: 'DATA_SCOPE_DENIED',
+        code: ERROR_CODES.DATA_SCOPE_DENIED,
         message: '无权访问此文件',
       });
     return {
@@ -308,7 +309,7 @@ export class FilesService {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
-        code: 'FILE_NOT_FOUND',
+        code: ERROR_CODES.FILE_NOT_FOUND,
         message: '文件不存在',
       });
     }
@@ -316,7 +317,7 @@ export class FilesService {
     if (!entity) {
       throw new AppError({
         status: 404,
-        code: 'FILE_NOT_FOUND',
+        code: ERROR_CODES.FILE_NOT_FOUND,
         message: '文件不存在',
       });
     }
@@ -326,7 +327,7 @@ export class FilesService {
     )
       throw new AppError({
         status: 403,
-        code: 'DATA_SCOPE_DENIED',
+        code: ERROR_CODES.DATA_SCOPE_DENIED,
         message: '无权访问此文件',
       });
     // AI modified: a transient store failure must leave metadata available for a retry.

@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { AppError } from '../../common/app-error.js';
 import { mkdir, open, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
@@ -38,7 +39,7 @@ export class LocalDiskStorageDriver implements StorageDriver {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
         throw new AppError({
           status: 404,
-          code: 'FILE_NOT_FOUND',
+          code: ERROR_CODES.FILE_NOT_FOUND,
           message: '文件内容不存在',
         });
       throw error;

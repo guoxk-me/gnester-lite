@@ -657,9 +657,9 @@ describe('Identity real-PostgreSQL integration', () => {
       verifyMember('wrong'),
       verifyMember('wrong'),
     ]);
-    expect(attempts.map((attempt) => attempt.status).sort()).toEqual([
-      401, 429,
-    ]);
+    expect(
+      attempts.map((attempt) => attempt.status).sort((a, b) => a - b),
+    ).toEqual([401, 429]);
     expect(
       (
         await request(http)

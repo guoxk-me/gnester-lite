@@ -1,15 +1,16 @@
+import type { ErrorCode } from './error-codes.js';
 import { HttpException } from '@nestjs/common';
 
 export interface AppErrorOptions {
   readonly status: number;
-  readonly code: string;
+  readonly code: ErrorCode;
   readonly message: string;
   readonly fieldErrors?: Readonly<Record<string, string>>;
 }
 
 // AI modified: explicit business HTTP errors carry safe client codes and optional fieldErrors without leaking internals.
 export class AppError extends HttpException {
-  readonly code: string;
+  readonly code: ErrorCode;
   readonly safeMessage: string;
   readonly fieldErrors?: Readonly<Record<string, string>>;
 

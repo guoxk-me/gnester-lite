@@ -1,3 +1,10 @@
+import {
+  asRecord,
+  FieldValidator,
+  parseBooleanFlag,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import { AdminUserDto } from '../../openapi/users.dto.js';
 import {
@@ -62,7 +69,7 @@ export class DepartmentsController {
     @Query('includeDisabled') includeDisabled: string | undefined,
     @Req() request: AuthenticatedRequest,
   ) {
-    const wantsAll = includeDisabled === 'true' || includeDisabled === '1';
+    const wantsAll = parseBooleanFlag(includeDisabled);
     const canReadAll = Boolean(request.ability?.can('read', 'Department'));
     const nodes = await this.departmentsAdmin.listDepartmentTree(
       {
@@ -88,8 +95,6 @@ export class DepartmentsController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const parsedPage = Number(page);
-    const parsedPageSize = Number(pageSize);
     const isAll = id === 'all';
     const isUnassigned = id === 'unassigned';
     const includeSubDepartments =
@@ -101,11 +106,7 @@ export class DepartmentsController {
         departmentId: isAll || isUnassigned ? undefined : id,
         unassignedOnly: isUnassigned || undefined,
         includeSubDepartments,
-        page: Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
-        pageSize:
-          Number.isInteger(parsedPageSize) && parsedPageSize >= 1
-            ? Math.min(parsedPageSize, 100)
-            : 20,
+        ...parsePagination({ page, pageSize }, { maxPage: Infinity }),
       },
       request.principal!,
     );
@@ -120,10 +121,7 @@ export class DepartmentsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const userIds = Array.isArray(input.userIds)
       ? input.userIds.filter((item): item is string => typeof item === 'string')
       : [];
@@ -141,10 +139,7 @@ export class DepartmentsController {
   @ApiData(DepartmentWithLeaderDto, 201)
   @ApiBody({ type: CreateDepartmentDto })
   async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const parentId = parseNullableId(input.parentId);
     const code = typeof input.code === 'string' ? input.code.trim() : '';
     const name = typeof input.name === 'string' ? input.name.trim() : '';
@@ -157,21 +152,14 @@ export class DepartmentsController {
     const sortOrder = parseSortOrder(input.sortOrder);
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
 
-    const fieldErrors: Record<string, string> = {};
+    const validation = new FieldValidator();
     if (!code || !/^[a-z][a-z0-9_-]{1,63}$/.test(code)) {
-      fieldErrors.code = '部门编码须以小写字母开头，长度 2-64 位';
+      validation.errors.code = '部门编码须以小写字母开头，长度 2-64 位';
     }
     if (!name || name.length > 64) {
-      fieldErrors.name = '部门名称不能为空且不超过 64 个字符';
+      validation.errors.name = '部门名称不能为空且不超过 64 个字符';
     }
-    if (Object.keys(fieldErrors).length) {
-      throw new AppError({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        message: '部门参数校验未通过',
-        fieldErrors,
-      });
-    }
+    validation.assertValid('部门参数校验未通过');
 
     const created = await this.departmentsAdmin.createDepartment(
       {
@@ -198,15 +186,12 @@ export class DepartmentsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const direction = input.direction;
     if (direction !== 'up' && direction !== 'down') {
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '排序方向仅支持 up 或 down',
         fieldErrors: { direction: '排序方向仅支持 up 或 down' },
       });
@@ -245,10 +230,7 @@ export class DepartmentsController {
     @Body() body: unknown,
     @Req() request: AuthenticatedRequest,
   ) {
-    const input =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)
-        : {};
+    const input = asRecord(body);
     const parentId = parseNullableId(input.parentId);
     // AI modified: a parent-only PATCH uses the same permission, cycle checks and audit trail as an edit.
     if (
@@ -275,7 +257,7 @@ export class DepartmentsController {
     if (!name || name.length > 64) {
       throw new AppError({
         status: 400,
-        code: 'VALIDATION_FAILED',
+        code: ERROR_CODES.VALIDATION_FAILED,
         message: '部门名称不能为空且不超过 64 个字符',
         fieldErrors: { name: '部门名称不能为空且不超过 64 个字符' },
       });
