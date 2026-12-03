@@ -1,6 +1,7 @@
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { escapeLikePattern } from '../../common/request-parsers.js';
 import { AuditLogEntity } from './audit-log.entity.js';
 import type {
   AuditLogListQuery,
@@ -208,9 +209,9 @@ export class AuditService {
       });
     }
     if (query.keyword?.trim()) {
-      const pattern = `%${query.keyword.trim().toLowerCase()}%`;
+      const pattern = `%${escapeLikePattern(query.keyword.trim().toLowerCase())}%`;
       qb.andWhere(
-        '(LOWER(log.actorUsername) LIKE :pattern OR LOWER(log.actorDisplayName) LIKE :pattern OR LOWER(log.targetLabel) LIKE :pattern OR LOWER(log.ipAddress) LIKE :pattern)',
+        "(LOWER(log.actorUsername) LIKE :pattern ESCAPE '\\' OR LOWER(log.actorDisplayName) LIKE :pattern ESCAPE '\\' OR LOWER(log.targetLabel) LIKE :pattern ESCAPE '\\' OR LOWER(log.ipAddress) LIKE :pattern ESCAPE '\\')",
         { pattern },
       );
     }

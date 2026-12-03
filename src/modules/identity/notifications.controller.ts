@@ -1,30 +1,4 @@
 import {
-  asRecord,
-  FieldValidator,
-  parseOptionalText,
-  parsePagination,
-  parseStringArray,
-} from '../../common/request-parsers.js';
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { ApiData } from '../../openapi/admin-response.js';
-import {
-  AnnouncementDto,
-  NotificationDto,
-  NotificationsDto,
-  PublishAnnouncementDto,
-  RecipientOptionDto,
-} from '../../openapi/notifications.dto.js';
-import { parseCookies, SESSION_COOKIE_NAME } from '../../common/tokens.js';
-import { NotificationStreamService } from './notification-stream.service.js';
-import {
-  ApiBody,
-  ApiHeader,
-  ApiOkResponse,
-  ApiOperation,
-  ApiQuery,
-  ApiTags,
-} from '@nestjs/swagger';
-import {
   Body,
   Controller,
   Delete,
@@ -36,22 +10,48 @@ import {
   Req,
   Sse,
 } from '@nestjs/common';
-import { readOperationId } from '../../common/complete-write.js';
+import {
+  ApiBody,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { AppError } from '../../common/app-error.js';
 import {
   RequirePermission,
-  SkipSessionActivity,
   SkipAuthContext,
+  SkipSessionActivity,
 } from '../../common/auth-decorators.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { schemaPipe } from '../../common/schema-validation.pipe.js';
 import {
-  ANNOUNCEMENT_TARGET_SCOPES,
-  type AnnouncementTargetScope,
-  type NotificationReadStatusFilter,
-} from '../notifications/notifications.types.js';
+  parseOptionalText,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { parseCookies, SESSION_COOKIE_NAME } from '../../common/tokens.js';
+import { ApiData } from '../../openapi/admin-response.js';
+import {
+  AnnouncementDto,
+  NotificationDto,
+  NotificationsDto,
+  PublishAnnouncementDto,
+  RecipientOptionDto,
+} from '../../openapi/notifications.dto.js';
+import type { NotificationReadStatusFilter } from '../notifications/notifications.types.js';
+import { CurrentPrincipal, OperationId } from './identity-param.decorators.js';
+import {
+  type PublishAnnouncementPayload,
+  publishAnnouncementSchema,
+} from './identity.schemas.js';
+import type {
+  AuthenticatedPrincipal,
+  AuthenticatedRequest,
+} from './identity.types.js';
+import { NotificationStreamService } from './notification-stream.service.js';
 import { NotificationsAdminService } from './notifications-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
-
-const SCOPE_SET = new Set<string>(ANNOUNCEMENT_TARGET_SCOPES);
 
 function parseReadStatus(
   raw: string | undefined,
@@ -81,10 +81,10 @@ export class NotificationsController {
   })
   @Sse('notifications/stream')
   streamInbox(
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Req() request: AuthenticatedRequest,
     @Query('authContext') authContext?: string,
   ) {
-    const principal = request.principal!;
     // AI modified: EventSource cannot send the ordinary auth-context header.
     if (authContext !== principal.session.authContext) {
       throw new AppError({
@@ -111,14 +111,14 @@ export class NotificationsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listMyNotifications(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('status') status?: string,
     @Query('category') category?: string,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.inbox.listUserNotifications(request.principal!, {
+    const result = await this.inbox.listUserNotifications(principal, {
       status: parseReadStatus(status),
       category: parseOptionalText(category),
       keyword: parseOptionalText(keyword),
@@ -134,10 +134,8 @@ export class NotificationsController {
     required: ['unreadCount'],
     properties: { unreadCount: { type: 'integer' } },
   })
-  async unreadCount(@Req() request: AuthenticatedRequest) {
-    const unreadCount = await this.inbox.getUnreadNotificationCount(
-      request.principal!,
-    );
+  async unreadCount(@CurrentPrincipal() principal: AuthenticatedPrincipal) {
+    const unreadCount = await this.inbox.getUnreadNotificationCount(principal);
     return { data: { unreadCount } };
   }
 
@@ -150,23 +148,18 @@ export class NotificationsController {
     },
     201,
   )
-  async markAllAsRead(@Req() request: AuthenticatedRequest) {
-    const updated = await this.inbox.markAllNotificationsAsRead(
-      request.principal!,
-    );
+  async markAllAsRead(@CurrentPrincipal() principal: AuthenticatedPrincipal) {
+    const updated = await this.inbox.markAllNotificationsAsRead(principal);
     return { data: { updated } };
   }
 
   @Post('notifications/:id/read')
   @ApiData(NotificationDto, 201)
   async markAsRead(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const record = await this.inbox.markNotificationAsRead(
-      request.principal!,
-      id,
-    );
+    const record = await this.inbox.markNotificationAsRead(principal, id);
     return { data: record };
   }
 
@@ -177,10 +170,10 @@ export class NotificationsController {
     properties: { deleted: { type: 'boolean' } },
   })
   async deleteNotification(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    await this.inbox.deleteUserNotification(request.principal!, id);
+    await this.inbox.deleteUserNotification(principal, id);
     return { data: { deleted: true } };
   }
 
@@ -192,7 +185,7 @@ export class NotificationsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listRecipients(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Param('scope') scope: string,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
@@ -211,7 +204,7 @@ export class NotificationsController {
         keyword: keyword?.trim(),
         ...parsePagination({ page, pageSize }),
       },
-      request.principal!,
+      principal,
     );
     return { data: recipients };
   }
@@ -224,7 +217,7 @@ export class NotificationsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listAnnouncements(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('category') category?: string,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
@@ -236,7 +229,7 @@ export class NotificationsController {
         keyword: parseOptionalText(keyword),
         ...parsePagination({ page, pageSize }),
       },
-      request.principal!,
+      principal,
     );
     return { data: result };
   }
@@ -255,62 +248,14 @@ export class NotificationsController {
   @ApiData(AnnouncementDto, 201)
   @ApiBody({ type: PublishAnnouncementDto })
   async publishAnnouncement(
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Body(schemaPipe(publishAnnouncementSchema))
+    input: PublishAnnouncementPayload,
+    @OperationId() operationId: string | undefined,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const title = typeof input.title === 'string' ? input.title.trim() : '';
-    const content =
-      typeof input.content === 'string' ? input.content.trim() : '';
-    const category =
-      typeof input.category === 'string' && input.category.trim()
-        ? input.category.trim()
-        : 'announcement';
-    const rawScope =
-      typeof input.targetScope === 'string' ? input.targetScope.trim() : 'all';
-    const targetScope: AnnouncementTargetScope = SCOPE_SET.has(rawScope)
-      ? (rawScope as AnnouncementTargetScope)
-      : 'all';
-    const targetIds = parseStringArray(input.targetIds);
-    const linkUrl =
-      typeof input.linkUrl === 'string' && input.linkUrl.trim()
-        ? input.linkUrl.trim()
-        : null;
-
-    const validation = new FieldValidator();
-    if (!title || title.length > 120) {
-      validation.errors.title = '公告标题不能为空且不超过 120 个字符';
-    }
-    if (!content || content.length > 5000) {
-      validation.errors.content = '公告内容不能为空且不超过 5000 个字符';
-    }
-    if (category.length > 64) {
-      validation.errors.category = '通知分类长度不能超过 64 个字符';
-    }
-    if (targetScope !== 'all' && !targetIds.length) {
-      validation.errors.targetIds =
-        targetScope === 'roles'
-          ? '请至少选择一个目标角色'
-          : targetScope === 'departments'
-            ? '请至少选择一个目标部门'
-            : '请至少选择一个目标用户';
-    }
-    if (linkUrl && (!linkUrl.startsWith('/') || linkUrl.length > 255)) {
-      validation.errors.linkUrl = '站内链接须以 / 开头且不超过 255 个字符';
-    }
-    validation.assertValid('公告参数校验未通过');
-
     const created = await this.inbox.publishAnnouncement(
-      {
-        title,
-        content,
-        category,
-        targetScope,
-        targetIds,
-        linkUrl,
-        operationId: readOperationId(request.get('X-Operation-Id')),
-      },
-      request.principal!,
+      { ...input, operationId },
+      principal,
     );
     return { data: created };
   }
@@ -323,10 +268,10 @@ export class NotificationsController {
     properties: { deleted: { type: 'boolean' } },
   })
   async deleteAnnouncement(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    await this.inbox.deleteAnnouncement(id, request.principal!);
+    await this.inbox.deleteAnnouncement(id, principal);
     return { data: { deleted: true } };
   }
 }

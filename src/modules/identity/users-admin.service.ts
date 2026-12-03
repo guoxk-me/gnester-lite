@@ -57,16 +57,12 @@ export class UsersAdminService {
     if (!activeSessions.length) {
       return { records: [], total: 0 };
     }
-    const { records: allUsers } = await this.users.listUsers({
-      page: 1,
-      pageSize: 1000,
-    });
-    const { records: allRoles } = await this.access.listRoles({
-      page: 1,
-      pageSize: 1000,
-    });
-    const userMap = new Map(allUsers.map((user) => [user.id, user]));
-    const roleMap = new Map(allRoles.map((role) => [role.id, role]));
+    const userMap = await this.users.findByIds(
+      activeSessions.map((session) => session.userId),
+    );
+    const roleMap = await this.access.findByIds(
+      Array.from(userMap.values(), (user) => user.roleId),
+    );
 
     const enriched: AdminSessionListItem[] = [];
     for (const session of activeSessions) {
@@ -348,6 +344,28 @@ export class UsersAdminService {
         },
         manager,
       );
+      if (actor) {
+        await this.audit.record(
+          {
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            actorDisplayName: actor.user.displayName,
+            action: 'admin.user_created',
+            targetType: 'user',
+            targetId: created.id,
+            targetLabel: `${created.displayName} (${created.username})`,
+            status: 'success',
+            ipAddress: actor.session.ipAddress,
+            userAgent: actor.session.userAgent,
+            detail: {
+              roleCode: lockedRole.code,
+              departmentId: created.departmentId,
+              enabled: created.enabled,
+            },
+          },
+          manager,
+        );
+      }
       return {
         user: created,
         role: lockedRole,
@@ -360,25 +378,6 @@ export class UsersAdminService {
       ? new Map([[department.id, department]])
       : new Map<string, DepartmentRecord>();
     const attached = this.attachRoleAndDepartment(user, roleMap, deptMap);
-    if (actor) {
-      await this.audit.recordBestEffort({
-        actorUserId: actor.user.id,
-        actorUsername: actor.user.username,
-        actorDisplayName: actor.user.displayName,
-        action: 'admin.user_created',
-        targetType: 'user',
-        targetId: attached.id,
-        targetLabel: `${attached.displayName} (${attached.username})`,
-        status: 'success',
-        ipAddress: actor.session.ipAddress,
-        userAgent: actor.session.userAgent,
-        detail: {
-          roleCode: role.code,
-          departmentId: attached.departmentId,
-          enabled: attached.enabled,
-        },
-      });
-    }
     return {
       user: attached,
       temporaryPassword,
@@ -489,6 +488,26 @@ export class UsersAdminService {
             : saved.departmentId
               ? await this.departments.findById(saved.departmentId, manager)
               : null;
+        await this.audit.record(
+          {
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            actorDisplayName: actor.user.displayName,
+            action: 'admin.user_updated',
+            targetType: 'user',
+            targetId: saved.id,
+            targetLabel: `${saved.displayName} (${saved.username})`,
+            status: 'success',
+            ipAddress: actor.session.ipAddress,
+            userAgent: actor.session.userAgent,
+            detail: {
+              roleCode: nextRole.code,
+              departmentId: saved.departmentId,
+              enabled: saved.enabled,
+            },
+          },
+          manager,
+        );
         return { updated: saved, role: nextRole, department: finalDept };
       },
     );
@@ -497,25 +516,7 @@ export class UsersAdminService {
     const deptMap = department
       ? new Map([[department.id, department]])
       : new Map<string, DepartmentRecord>();
-    const attached = this.attachRoleAndDepartment(updated, roleMap, deptMap);
-    await this.audit.recordBestEffort({
-      actorUserId: actor.user.id,
-      actorUsername: actor.user.username,
-      actorDisplayName: actor.user.displayName,
-      action: 'admin.user_updated',
-      targetType: 'user',
-      targetId: attached.id,
-      targetLabel: `${attached.displayName} (${attached.username})`,
-      status: 'success',
-      ipAddress: actor.session.ipAddress,
-      userAgent: actor.session.userAgent,
-      detail: {
-        roleCode: role.code,
-        departmentId: attached.departmentId,
-        enabled: attached.enabled,
-      },
-    });
-    return attached;
+    return this.attachRoleAndDepartment(updated, roleMap, deptMap);
   }
 
   async resetUserPassword(
@@ -554,22 +555,27 @@ export class UsersAdminService {
         manager,
       );
       await this.sessions.revokeAllForUser(found.id, now, manager);
+      if (actor) {
+        await this.audit.record(
+          {
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            actorDisplayName: actor.user.displayName,
+            action: 'admin.password_reset',
+            targetType: 'user',
+            targetId: found.id,
+            targetLabel: `${found.displayName} (${found.username})`,
+            status: 'success',
+            ipAddress: actor.session.ipAddress,
+            userAgent: actor.session.userAgent,
+          },
+          manager,
+        );
+      }
       return found;
     });
 
     if (actor) {
-      await this.audit.recordBestEffort({
-        actorUserId: actor.user.id,
-        actorUsername: actor.user.username,
-        actorDisplayName: actor.user.displayName,
-        action: 'admin.password_reset',
-        targetType: 'user',
-        targetId: target.id,
-        targetLabel: `${target.displayName} (${target.username})`,
-        status: 'success',
-        ipAddress: actor.session.ipAddress,
-        userAgent: actor.session.userAgent,
-      });
       await this.inbox.sendSecurityNotification(
         target.id,
         '账号密码已被管理员重置',
@@ -599,7 +605,7 @@ export class UsersAdminService {
         message: '超级管理员不能删除自己',
       });
     }
-    const deletedTarget = await this.dataSource.transaction(async (manager) => {
+    await this.dataSource.transaction(async (manager) => {
       const superAdminRole = await this.access.ensureSuperAdminRole(manager);
       await this.access.findByIdForUpdate(superAdminRole.id, manager);
       const target = await this.users.findByIdForUpdate(targetId, manager);
@@ -625,19 +631,21 @@ export class UsersAdminService {
       }
       await this.sessions.revokeAllForUser(target.id, new Date(), manager);
       await this.users.deleteUser(target.id, manager);
-      return target;
-    });
-    await this.audit.recordBestEffort({
-      actorUserId: actor.user.id,
-      actorUsername: actor.user.username,
-      actorDisplayName: actor.user.displayName,
-      action: 'admin.user_deleted',
-      targetType: 'user',
-      targetId: deletedTarget.id,
-      targetLabel: `${deletedTarget.displayName} (${deletedTarget.username})`,
-      status: 'success',
-      ipAddress: actor.session.ipAddress,
-      userAgent: actor.session.userAgent,
+      await this.audit.record(
+        {
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          actorDisplayName: actor.user.displayName,
+          action: 'admin.user_deleted',
+          targetType: 'user',
+          targetId: target.id,
+          targetLabel: `${target.displayName} (${target.username})`,
+          status: 'success',
+          ipAddress: actor.session.ipAddress,
+          userAgent: actor.session.userAgent,
+        },
+        manager,
+      );
     });
   }
 

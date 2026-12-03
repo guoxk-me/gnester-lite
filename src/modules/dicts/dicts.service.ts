@@ -2,6 +2,7 @@ import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { escapeLikePattern } from '../../common/request-parsers.js';
 import { DictItemEntity } from './dict-item.entity.js';
 import { DictTypeEntity } from './dict-type.entity.js';
 import type {
@@ -80,9 +81,9 @@ export class DictsService {
       qb.andWhere('dictType.enabled = :enabled', { enabled: true });
     }
     if (query.keyword?.trim()) {
-      const pattern = `%${query.keyword.trim().toLowerCase()}%`;
+      const pattern = `%${escapeLikePattern(query.keyword.trim().toLowerCase())}%`;
       qb.andWhere(
-        '(LOWER(dictType.code) LIKE :pattern OR LOWER(dictType.name) LIKE :pattern OR LOWER(dictType.description) LIKE :pattern)',
+        "(LOWER(dictType.code) LIKE :pattern ESCAPE '\\' OR LOWER(dictType.name) LIKE :pattern ESCAPE '\\' OR LOWER(dictType.description) LIKE :pattern ESCAPE '\\')",
         { pattern },
       );
     }
@@ -232,9 +233,9 @@ export class DictsService {
       qb.andWhere('item.enabled = :enabled', { enabled: true });
     }
     if (query.keyword?.trim()) {
-      const pattern = `%${query.keyword.trim().toLowerCase()}%`;
+      const pattern = `%${escapeLikePattern(query.keyword.trim().toLowerCase())}%`;
       qb.andWhere(
-        '(LOWER(item.label) LIKE :pattern OR LOWER(item.value) LIKE :pattern OR LOWER(item.description) LIKE :pattern)',
+        "(LOWER(item.label) LIKE :pattern ESCAPE '\\' OR LOWER(item.value) LIKE :pattern ESCAPE '\\' OR LOWER(item.description) LIKE :pattern ESCAPE '\\')",
         { pattern },
       );
     }

@@ -2,6 +2,7 @@ import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { isUuid } from '../../common/request-parsers.js';
 import { DepartmentEntity } from './department.entity.js';
 import type {
   CreateDepartmentInput,
@@ -11,13 +12,6 @@ import type {
   DepartmentTreeNode,
   UpdateDepartmentInput,
 } from './departments.types.js';
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
-}
 
 function toRecord(entity: DepartmentEntity): DepartmentRecord {
   return {

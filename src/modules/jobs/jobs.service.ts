@@ -163,7 +163,8 @@ export class JobsService {
     actor?: JobActor,
     audit?: AuditJob,
   ) {
-    const runner = this.database.createQueryRunner();
+    // TypeORM 1.1 QueryRunner implements AsyncDisposable to guarantee pool release.
+    await using runner = this.database.createQueryRunner();
     await runner.connect();
     let locked = false;
     try {
@@ -273,14 +274,10 @@ export class JobsService {
       });
       return run;
     } finally {
-      try {
-        if (locked)
-          await runner.query('SELECT pg_advisory_unlock(176485,hashtext($1))', [
-            id,
-          ]);
-      } finally {
-        await runner.release();
-      }
+      if (locked)
+        await runner.query('SELECT pg_advisory_unlock(176485,hashtext($1))', [
+          id,
+        ]);
     }
   }
 }

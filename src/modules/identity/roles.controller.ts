@@ -1,19 +1,4 @@
 import {
-  asRecord,
-  FieldValidator,
-  parsePagination,
-} from '../../common/request-parsers.js';
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { ApiData } from '../../openapi/admin-response.js';
-import {
-  CreateRoleDto,
-  PermissionCatalogEntryDto,
-  RoleDto,
-  UpdateRoleDto,
-} from '../../openapi/roles.dto.js';
-import { readRoleScope } from './data-scope.js';
-import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
-import {
   Body,
   Controller,
   Delete,
@@ -23,35 +8,28 @@ import {
   Patch,
   Post,
   Query,
-  Req,
 } from '@nestjs/common';
-import { AppError } from '../../common/app-error.js';
+import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SuperAdminOnly } from '../../common/auth-decorators.js';
-import type { PermissionGrant } from '../access/access.types.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { schemaPipe } from '../../common/schema-validation.pipe.js';
+import { parsePagination } from '../../common/request-parsers.js';
+import { ApiData } from '../../openapi/admin-response.js';
+import {
+  CreateRoleDto,
+  PermissionCatalogEntryDto,
+  RoleDto,
+  UpdateRoleDto,
+} from '../../openapi/roles.dto.js';
+import { CurrentPrincipal } from './identity-param.decorators.js';
+import {
+  type CreateRolePayload,
+  createRoleSchema,
+  type UpdateRolePayload,
+  updateRoleSchema,
+} from './identity.schemas.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 import { RolesAdminService } from './roles-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
-
-function parsePermissions(raw: unknown): PermissionGrant[] {
-  if (!Array.isArray(raw)) return [];
-  const grants: PermissionGrant[] = [];
-  for (const entry of raw) {
-    if (typeof entry === 'string' && entry.includes(':')) {
-      const [action, subject] = entry.split(':');
-      if (action && subject) grants.push({ action, subject });
-    } else if (
-      typeof entry === 'object' &&
-      entry !== null &&
-      typeof (entry as Record<string, unknown>).action === 'string' &&
-      typeof (entry as Record<string, unknown>).subject === 'string'
-    ) {
-      grants.push({
-        action: String((entry as Record<string, unknown>).action),
-        subject: String((entry as Record<string, unknown>).subject),
-      });
-    }
-  }
-  return grants;
-}
 
 @SuperAdminOnly()
 @ApiTags('roles')
@@ -86,7 +64,7 @@ export class RolesController {
 
   @Get(':id')
   @ApiData(RoleDto)
-  async get(@Param('id') id: string) {
+  async get(@Param('id', ParseUuidParamPipe) id: string) {
     const role = await this.roles.getRole(id);
     return { data: role };
   }
@@ -94,33 +72,11 @@ export class RolesController {
   @Post()
   @ApiData(RoleDto, 201)
   @ApiBody({ type: CreateRoleDto })
-  async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
-    const input = asRecord(body);
-    const code = typeof input.code === 'string' ? input.code.trim() : '';
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description : '';
-    const permissions = parsePermissions(input.permissions);
-
-    const validation = new FieldValidator();
-    if (!code || !/^[a-z][a-z0-9_-]{1,63}$/.test(code)) {
-      validation.errors.code = '角色编码须以小写字母开头，长度 2-64 位';
-    }
-    if (!name || name.length > 64) {
-      validation.errors.name = '角色名称不能为空且不超过 64 个字符';
-    }
-    validation.assertValid('角色参数校验未通过');
-
-    const created = await this.roles.createRole(
-      {
-        code,
-        name,
-        description,
-        ...readRoleScope(input),
-        permissions,
-      },
-      request.principal,
-    );
+  async create(
+    @Body(schemaPipe(createRoleSchema)) input: CreateRolePayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    const created = await this.roles.createRole(input, principal);
     return { data: created };
   }
 
@@ -128,35 +84,11 @@ export class RolesController {
   @ApiData(RoleDto)
   @ApiBody({ type: UpdateRoleDto })
   async update(
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @Body(schemaPipe(updateRoleSchema)) input: UpdateRolePayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description : '';
-    const permissions = parsePermissions(input.permissions);
-
-    if (!name || name.length > 64) {
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '角色名称不能为空且不超过 64 个字符',
-        fieldErrors: { name: '角色名称不能为空且不超过 64 个字符' },
-      });
-    }
-
-    const updated = await this.roles.updateRole(
-      id,
-      {
-        name,
-        description,
-        ...readRoleScope(input),
-        permissions,
-      },
-      request.principal,
-    );
+    const updated = await this.roles.updateRole(id, input, principal);
     return { data: updated };
   }
 
@@ -166,8 +98,11 @@ export class RolesController {
     required: ['deleted'],
     properties: { deleted: { type: 'boolean' } },
   })
-  async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.roles.deleteRole(id, request.principal);
+  async remove(
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    await this.roles.deleteRole(id, principal);
     return { data: { deleted: true } };
   }
 }

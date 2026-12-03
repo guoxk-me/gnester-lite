@@ -38,8 +38,32 @@ export function parsePagination(
 export function parseBooleanFlag(raw: unknown) {
   return raw === 'true' || raw === '1';
 }
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+export function parseNullableId(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+export function parseSortOrder(raw: unknown): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-9999, Math.min(9999, Math.trunc(value)));
+}
+
 export function parseOptionalText(raw?: string) {
   return raw?.trim() || undefined;
+}
+export function escapeLikePattern(raw: string): string {
+  return raw
+    .replaceAll('\\', '\\\\')
+    .replaceAll('%', '\\%')
+    .replaceAll('_', '\\_');
 }
 export function parseStringArray(raw: unknown): string[] {
   return Array.isArray(raw)

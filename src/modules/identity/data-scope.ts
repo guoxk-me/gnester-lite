@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '../../common/error-codes.js';
 import { AppError } from '../../common/app-error.js';
+import { isUuid } from '../../common/request-parsers.js';
 import { DATA_SCOPES, type DataScope } from '../access/access.types.js';
 export interface ResolvedDataScope {
   mode: DataScope;
@@ -50,11 +51,7 @@ export function readRoleScope(input: Record<string, unknown>): {
   if (
     !Array.isArray(ids) ||
     !ids.length ||
-    !ids.every(
-      (id): id is string =>
-        typeof id === 'string' &&
-        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id),
-    )
+    !ids.every((id): id is string => typeof id === 'string' && isUuid(id))
   )
     throw new AppError({
       status: 400,

@@ -1,40 +1,36 @@
-import { parsePagination } from '../../common/request-parsers.js';
-import { ApiData } from '../../openapi/admin-response.js';
-import { AuditLogDto, LoginSecurityDto } from '../../openapi/governance.dto.js';
-import {
-  Controller,
-  Get,
-  Post,
-  Inject,
-  Param,
-  Query,
-  Req,
-  ParseUUIDPipe,
-} from '@nestjs/common';
+import { Controller, Get, Inject, Param, Post, Query } from '@nestjs/common';
 import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   RequirePermission,
-  SuperAdminOnly,
   SkipSessionActivity,
+  SuperAdminOnly,
 } from '../../common/auth-decorators.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { parsePagination } from '../../common/request-parsers.js';
+import { ApiData } from '../../openapi/admin-response.js';
+import { AuditLogDto, LoginSecurityDto } from '../../openapi/governance.dto.js';
 import { GovernanceService } from './governance.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
+import { CurrentPrincipal } from './identity-param.decorators.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
+
 @ApiTags('security')
 @Controller('api/security')
 export class SecurityController {
   constructor(
     @Inject(GovernanceService) private readonly governance: GovernanceService,
   ) {}
+
   @RequirePermission('read', 'AuditLog')
   // AI modified: polling the overview must not renew an unattended session.
   @SkipSessionActivity()
   @Get('login-overview')
   @ApiData(LoginSecurityDto)
-  async overview(@Req() request: AuthenticatedRequest) {
+  async overview(@CurrentPrincipal() principal: AuthenticatedPrincipal) {
     return {
-      data: await this.governance.loginSecurityOverview(request.principal!),
+      data: await this.governance.loginSecurityOverview(principal),
     };
   }
+
   @RequirePermission('read', 'AuditLog')
   @Get('failed-logins')
   @ApiData(AuditLogDto, 200, 'page')
@@ -46,7 +42,7 @@ export class SecurityController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async failures(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query() query: Record<string, string>,
   ) {
     return {
@@ -61,10 +57,11 @@ export class SecurityController {
           dateTo: query.dateTo,
           ...parsePagination(query, { safeInteger: true }),
         },
-        request.principal!,
+        principal,
       ),
     };
   }
+
   @SuperAdminOnly()
   @Post('login-locks/:id/unlock')
   @ApiData(
@@ -76,11 +73,11 @@ export class SecurityController {
     201,
   )
   async unlock(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
     return {
-      data: await this.governance.unlockLoginAccount(id, request.principal!),
+      data: await this.governance.unlockLoginAccount(id, principal),
     };
   }
 }

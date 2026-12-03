@@ -533,21 +533,24 @@ export class AuthSessionService {
         now,
         manager,
       );
+      await this.audit.record(
+        {
+          actorUserId: principal.user.id,
+          actorUsername: principal.user.username,
+          actorDisplayName: principal.user.displayName,
+          action: 'auth.password_changed',
+          targetType: 'user',
+          targetId: principal.user.id,
+          targetLabel: principal.user.username,
+          status: 'success',
+          ipAddress: principal.session.ipAddress,
+          userAgent: principal.session.userAgent,
+        },
+        manager,
+      );
       return { updatedUser, rotated };
     });
 
-    await this.audit.recordBestEffort({
-      actorUserId: principal.user.id,
-      actorUsername: principal.user.username,
-      actorDisplayName: principal.user.displayName,
-      action: 'auth.password_changed',
-      targetType: 'user',
-      targetId: principal.user.id,
-      targetLabel: principal.user.username,
-      status: 'success',
-      ipAddress: principal.session.ipAddress,
-      userAgent: principal.session.userAgent,
-    });
     this.logger.info(
       { event: 'auth.password_changed', userId: principal.user.id },
       'User changed own password',

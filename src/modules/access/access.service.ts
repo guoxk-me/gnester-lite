@@ -2,6 +2,7 @@ import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { escapeLikePattern } from '../../common/request-parsers.js';
 import { createAppAbility, isSuperAdminGrant } from './ability.factory.js';
 import { RoleEntity } from './role.entity.js';
 import {
@@ -170,8 +171,8 @@ export class AccessService {
     const keyword = query.keyword?.trim();
     if (keyword) {
       qb.andWhere(
-        '(role.name ILIKE :kw OR role.code ILIKE :kw OR role.description ILIKE :kw)',
-        { kw: `%${keyword}%` },
+        "(role.name ILIKE :kw ESCAPE '\\' OR role.code ILIKE :kw ESCAPE '\\' OR role.description ILIKE :kw ESCAPE '\\')",
+        { kw: `%${escapeLikePattern(keyword)}%` },
       );
     }
     qb.orderBy('role.isSystem', 'DESC')

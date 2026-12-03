@@ -4,11 +4,12 @@ import {
   SettingsBundleDto,
   SettingsDto,
 } from '../../openapi/governance.dto.js';
-import { Body, Controller, Get, Inject, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Put, Query } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Public, RequirePermission } from '../../common/auth-decorators.js';
 import { GovernanceService } from './governance.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
+import { CurrentPrincipal } from './identity-param.decorators.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 import type { SystemSettingsBundle } from '../settings/settings.types.js';
 
 // AI modified: older clients strictly validate all three settings responses, including defaults.
@@ -50,11 +51,11 @@ export class SettingsController {
   @ApiBody({ type: SettingsDto })
   async save(
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('include') include?: string,
   ) {
     return this.settingsResponse(
-      await this.governance.saveSettings(body, request.principal!),
+      await this.governance.saveSettings(body, principal),
       include,
     );
   }

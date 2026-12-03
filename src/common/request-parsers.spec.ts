@@ -1,10 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   asRecord,
+  escapeLikePattern,
   FieldValidator,
+  isUuid,
+  parseNullableId,
   parsePagination,
   parseBooleanFlag,
   parseOptionalText,
+  parseSortOrder,
   parseStringArray,
 } from './request-parsers.js';
 
@@ -44,6 +48,15 @@ describe('request parameters', () => {
     expect(asRecord(null)).toEqual({});
     expect(asRecord('body')).toEqual({});
     expect(asRecord({ enabled: false })).toEqual({ enabled: false });
+    expect(escapeLikePattern('100%_a\\b')).toBe('100\\%\\_a\\\\b');
+    expect(isUuid('550e8400-e29b-41d4-a716-446655440000')).toBe(true);
+    expect(isUuid('not-a-uuid')).toBe(false);
+    expect(parseNullableId('  abc  ')).toBe('abc');
+    expect(parseNullableId('')).toBeNull();
+    expect(parseNullableId(null)).toBeNull();
+    expect(parseSortOrder('42.9')).toBe(42);
+    expect(parseSortOrder(99999)).toBe(9999);
+    expect(parseSortOrder('nan')).toBe(0);
   });
   it('includes every invalid field in the original error envelope', () => {
     const fields = new FieldValidator();

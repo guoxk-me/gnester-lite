@@ -2,6 +2,7 @@ import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { escapeLikePattern, isUuid } from '../../common/request-parsers.js';
 import { UserEntity } from './user.entity.js';
 import type {
   CreateUserInput,
@@ -38,13 +39,6 @@ function toUserAuthRecord(entity: UserEntity): UserAuthRecord {
     ...toUserRecord(entity),
     passwordHash: entity.passwordHash,
   };
-}
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
 }
 
 @Injectable()
@@ -138,8 +132,8 @@ export class UsersService {
     const keyword = query.keyword?.trim();
     if (keyword) {
       qb.andWhere(
-        '(user.username ILIKE :kw OR user.displayName ILIKE :kw OR user.email ILIKE :kw)',
-        { kw: `%${keyword}%` },
+        "(user.username ILIKE :kw ESCAPE '\\' OR user.displayName ILIKE :kw ESCAPE '\\' OR user.email ILIKE :kw ESCAPE '\\')",
+        { kw: `%${escapeLikePattern(keyword)}%` },
       );
     }
     if (query.userIds)

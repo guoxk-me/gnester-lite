@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  type BeforeApplicationShutdown,
+  Inject,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { HttpConfiguration } from '../../config/configuration.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -6,7 +12,9 @@ import { JobsService } from '../jobs/jobs.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
 
 @Injectable()
-export class JobsAdminService {
+export class JobsAdminService
+  implements OnModuleInit, BeforeApplicationShutdown
+{
   private timer?: NodeJS.Timeout;
   private poll?: Promise<void>;
   private stopping = false;

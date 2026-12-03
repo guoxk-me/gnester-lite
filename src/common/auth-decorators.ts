@@ -1,29 +1,40 @@
-import { SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 
-export const IS_PUBLIC_KEY = 'isPublic';
-export const REQUIRED_PERMISSION_KEY = 'requiredPermission';
-export const SUPER_ADMIN_ONLY_KEY = 'superAdminOnly';
-export const ALLOW_MUST_CHANGE_PASSWORD_KEY = 'allowMustChangePassword';
-export const AUTH_CONTEXT_MODE_KEY = 'authContextMode';
 export type AuthContextMode = 'optional' | 'skip';
-
-// Background polling must authenticate without extending the user's idle deadline.
-export const SKIP_SESSION_ACTIVITY_KEY = 'skipSessionActivity';
-export const SkipSessionActivity = () =>
-  SetMetadata(SKIP_SESSION_ACTIVITY_KEY, true);
 
 export interface PermissionRequirement {
   readonly action: string;
   readonly subject: string;
 }
 
-export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+// Type-safe NestJS metadata decorators with stable keys for compatibility with @SetMetadata().
+export const PublicMeta = Reflector.createDecorator<boolean>({
+  key: 'isPublic',
+});
+export const RequiredPermissionMeta =
+  Reflector.createDecorator<PermissionRequirement>({
+    key: 'requiredPermission',
+  });
+export const SuperAdminOnlyMeta = Reflector.createDecorator<boolean>({
+  key: 'superAdminOnly',
+});
+export const AllowMustChangePasswordMeta = Reflector.createDecorator<boolean>({
+  key: 'allowMustChangePassword',
+});
+export const AuthContextModeMeta = Reflector.createDecorator<AuthContextMode>({
+  key: 'authContextMode',
+});
+// Background polling must authenticate without extending the user's idle deadline.
+export const SkipSessionActivityMeta = Reflector.createDecorator<boolean>({
+  key: 'skipSessionActivity',
+});
+
+export const Public = () => PublicMeta(true);
 export const RequirePermission = (action: string, subject: string) =>
-  SetMetadata(REQUIRED_PERMISSION_KEY, { action, subject });
-export const SuperAdminOnly = () => SetMetadata(SUPER_ADMIN_ONLY_KEY, true);
-export const AllowMustChangePassword = () =>
-  SetMetadata(ALLOW_MUST_CHANGE_PASSWORD_KEY, true);
-export const SkipAuthContext = () => SetMetadata(AUTH_CONTEXT_MODE_KEY, 'skip');
+  RequiredPermissionMeta({ action, subject });
+export const SuperAdminOnly = () => SuperAdminOnlyMeta(true);
+export const AllowMustChangePassword = () => AllowMustChangePasswordMeta(true);
+export const SkipAuthContext = () => AuthContextModeMeta('skip');
 // AI modified: native resource navigation omits the header, while JavaScript file requests may assert their session.
-export const OptionalAuthContext = () =>
-  SetMetadata(AUTH_CONTEXT_MODE_KEY, 'optional');
+export const OptionalAuthContext = () => AuthContextModeMeta('optional');
+export const SkipSessionActivity = () => SkipSessionActivityMeta(true);

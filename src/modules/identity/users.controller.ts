@@ -1,22 +1,4 @@
 import {
-  asRecord,
-  FieldValidator,
-  parseBooleanFlag,
-  parseOptionalText,
-  parsePagination,
-} from '../../common/request-parsers.js';
-import { ApiData } from '../../openapi/admin-response.js';
-import {
-  AdminUserDto,
-  CreateUserDto,
-  CreatedUserDto,
-  ImportUsersDto,
-  PasswordResetDto,
-  UpdateUserDto,
-} from '../../openapi/users.dto.js';
-import { UserImportReportDto } from '../../openapi/imports.dto.js';
-import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
-import {
   Body,
   Controller,
   Delete,
@@ -28,11 +10,35 @@ import {
   Patch,
   Post,
   Query,
-  Req,
 } from '@nestjs/common';
+import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SuperAdminOnly } from '../../common/auth-decorators.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { schemaPipe } from '../../common/schema-validation.pipe.js';
+import {
+  parseBooleanFlag,
+  parseOptionalText,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { ApiData } from '../../openapi/admin-response.js';
+import { UserImportReportDto } from '../../openapi/imports.dto.js';
+import {
+  AdminUserDto,
+  CreateUserDto,
+  CreatedUserDto,
+  ImportUsersDto,
+  PasswordResetDto,
+  UpdateUserDto,
+} from '../../openapi/users.dto.js';
+import { CurrentPrincipal } from './identity-param.decorators.js';
+import {
+  type CreateUserPayload,
+  createUserSchema,
+  type UpdateUserPayload,
+  updateUserSchema,
+} from './identity.schemas.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 import { UsersAdminService } from './users-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
 
 @SuperAdminOnly()
 @ApiTags('users')
@@ -70,7 +76,7 @@ export class UsersController {
 
   @Get(':id')
   @ApiData(AdminUserDto)
-  async get(@Param('id') id: string) {
+  async get(@Param('id', ParseUuidParamPipe) id: string) {
     const user = await this.usersAdmin.getUser(id);
     return { data: user };
   }
@@ -81,64 +87,21 @@ export class UsersController {
   @ApiBody({ type: ImportUsersDto })
   async importUsers(
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
     return {
-      data: await this.usersAdmin.importUsers(body, request.principal!),
+      data: await this.usersAdmin.importUsers(body, principal),
     };
   }
+
   @Post()
   @ApiData(CreatedUserDto, 201)
   @ApiBody({ type: CreateUserDto })
-  async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
-    const input = asRecord(body);
-    const username =
-      typeof input.username === 'string' ? input.username.trim() : '';
-    const displayName =
-      typeof input.displayName === 'string' ? input.displayName.trim() : '';
-    const roleId = typeof input.roleId === 'string' ? input.roleId.trim() : '';
-    const departmentId =
-      input.departmentId === null ||
-      input.departmentId === '' ||
-      input.departmentId === undefined
-        ? null
-        : typeof input.departmentId === 'string'
-          ? input.departmentId.trim()
-          : null;
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-    const email =
-      input.email === null || input.email === '' || input.email === undefined
-        ? null
-        : typeof input.email === 'string'
-          ? input.email.trim()
-          : null;
-
-    const validation = new FieldValidator();
-    if (!username || username.length > 64) {
-      validation.errors.username = '用户名不能为空且不超过 64 个字符';
-    }
-    if (!displayName || displayName.length > 64) {
-      validation.errors.displayName = '姓名不能为空且不超过 64 个字符';
-    }
-    if (!roleId) {
-      validation.errors.roleId = '请选择角色';
-    }
-    if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      validation.errors.email = '请输入有效的邮箱地址';
-    }
-    validation.assertValid('用户参数校验未通过');
-
-    const created = await this.usersAdmin.createAdminUser(
-      {
-        username,
-        displayName,
-        email,
-        roleId,
-        departmentId,
-        enabled,
-      },
-      request.principal,
-    );
+  async create(
+    @Body(schemaPipe(createUserSchema)) input: CreateUserPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    const created = await this.usersAdmin.createAdminUser(input, principal);
     return { data: created };
   }
 
@@ -146,53 +109,11 @@ export class UsersController {
   @ApiData(AdminUserDto)
   @ApiBody({ type: UpdateUserDto })
   async update(
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @Body(schemaPipe(updateUserSchema)) input: UpdateUserPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const displayName =
-      typeof input.displayName === 'string' ? input.displayName.trim() : '';
-    const roleId = typeof input.roleId === 'string' ? input.roleId.trim() : '';
-    const departmentId =
-      input.departmentId === null ||
-      input.departmentId === '' ||
-      input.departmentId === undefined
-        ? null
-        : typeof input.departmentId === 'string'
-          ? input.departmentId.trim()
-          : null;
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-    const email =
-      input.email === null || input.email === '' || input.email === undefined
-        ? null
-        : typeof input.email === 'string'
-          ? input.email.trim()
-          : null;
-
-    const validation = new FieldValidator();
-    if (!displayName || displayName.length > 64) {
-      validation.errors.displayName = '姓名不能为空且不超过 64 个字符';
-    }
-    if (!roleId) {
-      validation.errors.roleId = '请选择角色';
-    }
-    if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      validation.errors.email = '请输入有效的邮箱地址';
-    }
-    validation.assertValid('用户参数校验未通过');
-
-    const updated = await this.usersAdmin.updateAdminUser(
-      request.principal!,
-      id,
-      {
-        displayName,
-        email,
-        roleId,
-        departmentId,
-        enabled,
-      },
-    );
+    const updated = await this.usersAdmin.updateAdminUser(principal, id, input);
     return { data: updated };
   }
 
@@ -200,13 +121,10 @@ export class UsersController {
   @HttpCode(200)
   @ApiData(PasswordResetDto)
   async resetPassword(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const result = await this.usersAdmin.resetUserPassword(
-      id,
-      request.principal,
-    );
+    const result = await this.usersAdmin.resetUserPassword(id, principal);
     return { data: result };
   }
 
@@ -216,8 +134,11 @@ export class UsersController {
     required: ['deleted'],
     properties: { deleted: { type: 'boolean' } },
   })
-  async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.usersAdmin.deleteAdminUser(request.principal!, id);
+  async remove(
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    await this.usersAdmin.deleteAdminUser(principal, id);
     return { data: { deleted: true } };
   }
 }

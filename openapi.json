@@ -110,265 +110,6 @@
         ]
       }
     },
-    "/api/jobs": {
-      "get": {
-        "operationId": "JobsController_list",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ScheduledJobDto"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "jobs"
-        ]
-      }
-    },
-    "/api/jobs/{id}": {
-      "patch": {
-        "operationId": "JobsController_update",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateJobDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ScheduledJobDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/WriteRateLimited"
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "jobs"
-        ]
-      }
-    },
-    "/api/jobs/{id}/run": {
-      "post": {
-        "operationId": "JobsController_run",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ScheduledJobRunDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/WriteRateLimited"
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "jobs"
-        ]
-      }
-    },
-    "/api/jobs/{id}/runs": {
-      "get": {
-        "operationId": "JobsController_runs",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "pageSize",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "triggerType",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "manual",
-                "schedule"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "running",
-                "success",
-                "failure",
-                "skipped"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "total",
-                        "records"
-                      ],
-                      "properties": {
-                        "records": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/ScheduledJobRunDto"
-                          }
-                        },
-                        "total": {
-                          "type": "integer"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "jobs"
-        ]
-      }
-    },
     "/api/auth/write-receipts/{operation}/{id}": {
       "get": {
         "operationId": "AuthController_writeReceipt",
@@ -1078,505 +819,6 @@
         },
         "tags": [
           "auth"
-        ]
-      }
-    },
-    "/api/settings/public": {
-      "get": {
-        "operationId": "SettingsController_publicSite",
-        "parameters": [
-          {
-            "name": "include",
-            "required": false,
-            "in": "query",
-            "description": "Opt in to workspace watermark settings.",
-            "schema": {
-              "enum": [
-                "watermark"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PublicSettingsDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "summary": "",
-        "tags": [
-          "settings"
-        ]
-      }
-    },
-    "/api/settings": {
-      "get": {
-        "operationId": "SettingsController_all",
-        "parameters": [
-          {
-            "name": "include",
-            "required": false,
-            "in": "query",
-            "description": "Opt in to workspace watermark settings.",
-            "schema": {
-              "enum": [
-                "watermark"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SettingsBundleDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "settings"
-        ]
-      },
-      "put": {
-        "operationId": "SettingsController_save",
-        "parameters": [
-          {
-            "name": "include",
-            "required": false,
-            "in": "query",
-            "description": "Opt in to workspace watermark settings.",
-            "schema": {
-              "enum": [
-                "watermark"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SettingsDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SettingsBundleDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/WriteRateLimited"
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "settings"
-        ]
-      }
-    },
-    "/api/dashboard/overview": {
-      "get": {
-        "operationId": "DashboardController_overview",
-        "parameters": [
-          {
-            "name": "days",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "7",
-                "30"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/DashboardDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "dashboard"
-        ]
-      }
-    },
-    "/api/system/monitor": {
-      "get": {
-        "operationId": "SystemMonitorController_snapshot",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SystemMonitorDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppErrorResponseDto"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/security/login-overview": {
-      "get": {
-        "operationId": "SecurityController_overview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/LoginSecurityDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "security"
-        ]
-      }
-    },
-    "/api/security/failed-logins": {
-      "get": {
-        "operationId": "SecurityController_failures",
-        "parameters": [
-          {
-            "name": "pageSize",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "dateTo",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "dateFrom",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "reason",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ipAddress",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "keyword",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "total",
-                        "records"
-                      ],
-                      "properties": {
-                        "records": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/AuditLogDto"
-                          }
-                        },
-                        "total": {
-                          "type": "integer"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "security"
-        ]
-      }
-    },
-    "/api/security/login-locks/{id}/unlock": {
-      "post": {
-        "operationId": "SecurityController_unlock",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "unlocked"
-                      ],
-                      "properties": {
-                        "unlocked": {
-                          "type": "boolean"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/WriteRateLimited"
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "security"
         ]
       }
     },
@@ -2335,335 +1577,6 @@
         ]
       }
     },
-    "/api/sessions": {
-      "get": {
-        "operationId": "AdminSessionsController_list",
-        "parameters": [
-          {
-            "name": "keyword",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "pageSize",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "total",
-                        "records"
-                      ],
-                      "properties": {
-                        "records": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/AdminSessionDto"
-                          }
-                        },
-                        "total": {
-                          "type": "integer"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "sessions"
-        ]
-      }
-    },
-    "/api/sessions/{id}": {
-      "delete": {
-        "operationId": "AdminSessionsController_revoke",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "revoked"
-                      ],
-                      "properties": {
-                        "revoked": {
-                          "type": "boolean"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "$ref": "#/components/responses/WriteRateLimited"
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "sessions"
-        ]
-      }
-    },
-    "/api/audit-logs": {
-      "get": {
-        "operationId": "AuditLogsController_list",
-        "parameters": [
-          {
-            "name": "keyword",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "action",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "dateFrom",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "dateTo",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "pageSize",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "total",
-                        "records"
-                      ],
-                      "properties": {
-                        "records": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/AuditLogDto"
-                          }
-                        },
-                        "total": {
-                          "type": "integer"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "audit-logs"
-        ]
-      }
-    },
-    "/api/audit-logs/export": {
-      "get": {
-        "operationId": "AuditLogsController_exportCsv",
-        "parameters": [
-          {
-            "name": "keyword",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "action",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "dateFrom",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "dateTo",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/csv": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "headers": {
-              "X-Export-Truncated": {
-                "description": "True when additional matching rows exceed the 5000-row limit",
-                "schema": {
-                  "type": "boolean"
-                }
-              }
-            },
-            "description": ""
-          },
-          "500": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "audit-logs"
-        ]
-      }
-    },
     "/api/departments/tree": {
       "get": {
         "operationId": "DepartmentsController_tree",
@@ -3109,6 +2022,144 @@
         },
         "tags": [
           "departments"
+        ]
+      }
+    },
+    "/api/sessions": {
+      "get": {
+        "operationId": "AdminSessionsController_list",
+        "parameters": [
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "total",
+                        "records"
+                      ],
+                      "properties": {
+                        "records": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AdminSessionDto"
+                          }
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{id}": {
+      "delete": {
+        "operationId": "AdminSessionsController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "revoked"
+                      ],
+                      "properties": {
+                        "revoked": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "sessions"
         ]
       }
     },
@@ -4670,6 +3721,955 @@
           "notifications"
         ]
       }
+    },
+    "/api/audit-logs": {
+      "get": {
+        "operationId": "AuditLogsController_list",
+        "parameters": [
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateFrom",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateTo",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "total",
+                        "records"
+                      ],
+                      "properties": {
+                        "records": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AuditLogDto"
+                          }
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "audit-logs"
+        ]
+      }
+    },
+    "/api/audit-logs/export": {
+      "get": {
+        "operationId": "AuditLogsController_exportCsv",
+        "parameters": [
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateFrom",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateTo",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "headers": {
+              "X-Export-Truncated": {
+                "description": "True when additional matching rows exceed the 5000-row limit",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": ""
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "audit-logs"
+        ]
+      }
+    },
+    "/api/dashboard/overview": {
+      "get": {
+        "operationId": "DashboardController_overview",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "7",
+                "30"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DashboardDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "operationId": "JobsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ScheduledJobDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{id}": {
+      "patch": {
+        "operationId": "JobsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ScheduledJobDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{id}/run": {
+      "post": {
+        "operationId": "JobsController_run",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ScheduledJobRunDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{id}/runs": {
+      "get": {
+        "operationId": "JobsController_runs",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "triggerType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "manual",
+                "schedule"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "running",
+                "success",
+                "failure",
+                "skipped"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "total",
+                        "records"
+                      ],
+                      "properties": {
+                        "records": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ScheduledJobRunDto"
+                          }
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/security/login-overview": {
+      "get": {
+        "operationId": "SecurityController_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/LoginSecurityDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/security/failed-logins": {
+      "get": {
+        "operationId": "SecurityController_failures",
+        "parameters": [
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "dateTo",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateFrom",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reason",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ipAddress",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "total",
+                        "records"
+                      ],
+                      "properties": {
+                        "records": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AuditLogDto"
+                          }
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/security/login-locks/{id}/unlock": {
+      "post": {
+        "operationId": "SecurityController_unlock",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "unlocked"
+                      ],
+                      "properties": {
+                        "unlocked": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/api/settings/public": {
+      "get": {
+        "operationId": "SettingsController_publicSite",
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PublicSettingsDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "summary": "",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "operationId": "SettingsController_all",
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SettingsBundleDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "SettingsController_save",
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SettingsBundleDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/system/monitor": {
+      "get": {
+        "operationId": "SystemMonitorController_snapshot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SystemMonitorDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "system"
+        ]
+      }
     }
   },
   "info": {
@@ -4735,200 +4735,6 @@
         },
         "required": [
           "status"
-        ]
-      },
-      "RetentionDto": {
-        "type": "object",
-        "properties": {
-          "retentionDays": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "retentionDays"
-        ]
-      },
-      "ScheduledJobDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "cronExpression": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/RetentionDto"
-          },
-          "timeoutMs": {
-            "type": "number"
-          },
-          "nextRunAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "lastRunAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "lastStatus": {
-            "type": "string",
-            "nullable": true
-          },
-          "lastDurationMs": {
-            "type": "number",
-            "nullable": true
-          },
-          "lastSummary": {
-            "type": "string",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "name",
-          "description",
-          "cronExpression",
-          "enabled",
-          "payload",
-          "timeoutMs",
-          "nextRunAt",
-          "lastRunAt",
-          "lastStatus",
-          "lastDurationMs",
-          "lastSummary",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
-      "UpdateJobDto": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "cronExpression": {
-            "type": "string"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/RetentionDto"
-          },
-          "timeoutMs": {
-            "type": "number",
-            "minimum": 1000,
-            "maximum": 300000
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 500
-          }
-        }
-      },
-      "CleanupResultDto": {
-        "type": "object",
-        "properties": {
-          "removed": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "removed"
-        ]
-      },
-      "ScheduledJobRunDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "jobId": {
-            "type": "string"
-          },
-          "jobCode": {
-            "type": "string"
-          },
-          "triggerType": {
-            "type": "string"
-          },
-          "triggeredByUserId": {
-            "type": "string",
-            "nullable": true
-          },
-          "triggeredByUsername": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "string"
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finishedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "durationMs": {
-            "type": "number",
-            "nullable": true
-          },
-          "resultJson": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/CleanupResultDto"
-              }
-            ]
-          },
-          "errorMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "jobId",
-          "jobCode",
-          "triggerType",
-          "triggeredByUserId",
-          "triggeredByUsername",
-          "status",
-          "startedAt",
-          "finishedAt",
-          "durationMs",
-          "resultJson",
-          "errorMessage",
-          "createdAt"
         ]
       },
       "NullableSessionEnvelopeDto": {
@@ -5327,512 +5133,6 @@
           "idleExpiresAt",
           "absoluteExpiresAt",
           "createdAt"
-        ]
-      },
-      "UploadPolicyDto": {
-        "type": "object",
-        "properties": {
-          "maxFileSizeMb": {
-            "type": "number"
-          },
-          "allowedMimeTypes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "maxFileSizeMb",
-          "allowedMimeTypes"
-        ]
-      },
-      "PublicSettingsDto": {
-        "type": "object",
-        "properties": {
-          "siteName": {
-            "type": "string"
-          },
-          "siteEdition": {
-            "type": "string"
-          },
-          "siteDescription": {
-            "type": "string"
-          },
-          "logoUrl": {
-            "type": "string"
-          },
-          "footerText": {
-            "type": "string"
-          },
-          "watermarkEnabled": {
-            "type": "boolean",
-            "default": false
-          },
-          "watermarkText": {
-            "type": "string",
-            "maxLength": 64,
-            "default": ""
-          },
-          "upload": {
-            "$ref": "#/components/schemas/UploadPolicyDto"
-          }
-        },
-        "required": [
-          "siteName",
-          "siteEdition",
-          "siteDescription",
-          "logoUrl",
-          "footerText",
-          "upload"
-        ]
-      },
-      "SiteSettingsDto": {
-        "type": "object",
-        "properties": {
-          "siteName": {
-            "type": "string"
-          },
-          "siteEdition": {
-            "type": "string"
-          },
-          "siteDescription": {
-            "type": "string"
-          },
-          "logoUrl": {
-            "type": "string"
-          },
-          "footerText": {
-            "type": "string"
-          },
-          "watermarkEnabled": {
-            "type": "boolean",
-            "default": false
-          },
-          "watermarkText": {
-            "type": "string",
-            "maxLength": 64,
-            "default": ""
-          }
-        },
-        "required": [
-          "siteName",
-          "siteEdition",
-          "siteDescription",
-          "logoUrl",
-          "footerText"
-        ]
-      },
-      "SecurityPolicyDto": {
-        "type": "object",
-        "properties": {
-          "sessionIdleTimeoutMinutes": {
-            "type": "number"
-          },
-          "rememberMeDays": {
-            "type": "number"
-          },
-          "passwordMinLength": {
-            "type": "number"
-          },
-          "maxLoginFailures": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "sessionIdleTimeoutMinutes",
-          "rememberMeDays",
-          "passwordMinLength",
-          "maxLoginFailures"
-        ]
-      },
-      "SettingsDto": {
-        "type": "object",
-        "properties": {
-          "site": {
-            "$ref": "#/components/schemas/SiteSettingsDto"
-          },
-          "security": {
-            "$ref": "#/components/schemas/SecurityPolicyDto"
-          },
-          "upload": {
-            "$ref": "#/components/schemas/UploadPolicyDto"
-          }
-        },
-        "required": [
-          "site",
-          "security",
-          "upload"
-        ]
-      },
-      "SettingsBundleDto": {
-        "type": "object",
-        "properties": {
-          "settings": {
-            "$ref": "#/components/schemas/SettingsDto"
-          },
-          "defaults": {
-            "$ref": "#/components/schemas/SettingsDto"
-          }
-        },
-        "required": [
-          "settings",
-          "defaults"
-        ]
-      },
-      "ActivityDayDto": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string",
-            "format": "date"
-          },
-          "logins": {
-            "type": "number"
-          },
-          "operations": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "date",
-          "logins",
-          "operations"
-        ]
-      },
-      "RoleDistributionDto": {
-        "type": "object",
-        "properties": {
-          "roleCode": {
-            "type": "string"
-          },
-          "roleName": {
-            "type": "string"
-          },
-          "count": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "roleCode",
-          "roleName",
-          "count"
-        ]
-      },
-      "DistributionDto": {
-        "type": "object",
-        "properties": {
-          "category": {
-            "type": "string"
-          },
-          "count": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "category",
-          "count"
-        ]
-      },
-      "DashboardDto": {
-        "type": "object",
-        "properties": {
-          "scope": {
-            "type": "string",
-            "enum": [
-              "global",
-              "personal"
-            ]
-          },
-          "activityTrend": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ActivityDayDto"
-            }
-          },
-          "roleDistribution": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RoleDistributionDto"
-            }
-          },
-          "actionBreakdown": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DistributionDto"
-            }
-          },
-          "deviceDistribution": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DistributionDto"
-            }
-          }
-        },
-        "required": [
-          "scope",
-          "activityTrend",
-          "roleDistribution",
-          "actionBreakdown",
-          "deviceDistribution"
-        ]
-      },
-      "RuntimeMetricsDto": {
-        "type": "object",
-        "properties": {
-          "nodeVersion": {
-            "type": "string"
-          },
-          "platform": {
-            "type": "string"
-          },
-          "arch": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "number"
-          },
-          "uptimeSeconds": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "nodeVersion",
-          "platform",
-          "arch",
-          "pid",
-          "uptimeSeconds"
-        ]
-      },
-      "MemoryMetricsDto": {
-        "type": "object",
-        "properties": {
-          "rssBytes": {
-            "type": "number"
-          },
-          "heapUsedBytes": {
-            "type": "number"
-          },
-          "heapTotalBytes": {
-            "type": "number"
-          },
-          "systemTotalBytes": {
-            "type": "number"
-          },
-          "systemFreeBytes": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "rssBytes",
-          "heapUsedBytes",
-          "heapTotalBytes",
-          "systemTotalBytes",
-          "systemFreeBytes"
-        ]
-      },
-      "CpuMetricsDto": {
-        "type": "object",
-        "properties": {
-          "cores": {
-            "type": "number"
-          },
-          "loadAverage": {
-            "minItems": 3,
-            "maxItems": 3,
-            "type": "array",
-            "items": {
-              "type": "number"
-            }
-          }
-        },
-        "required": [
-          "cores",
-          "loadAverage"
-        ]
-      },
-      "TableCountsDto": {
-        "type": "object",
-        "properties": {
-          "users": {
-            "type": "number"
-          },
-          "roles": {
-            "type": "number"
-          },
-          "activeSessions": {
-            "type": "number"
-          },
-          "auditLogs": {
-            "type": "number"
-          },
-          "storedFiles": {
-            "type": "number"
-          },
-          "departments": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "users",
-          "roles",
-          "activeSessions",
-          "auditLogs",
-          "storedFiles",
-          "departments"
-        ]
-      },
-      "DatabaseMetricsDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "up"
-            ]
-          },
-          "latencyMs": {
-            "type": "number"
-          },
-          "version": {
-            "type": "string"
-          },
-          "databaseSizeBytes": {
-            "type": "number"
-          },
-          "activeConnections": {
-            "type": "number"
-          },
-          "tables": {
-            "$ref": "#/components/schemas/TableCountsDto"
-          }
-        },
-        "required": [
-          "status",
-          "latencyMs",
-          "version",
-          "databaseSizeBytes",
-          "activeConnections",
-          "tables"
-        ]
-      },
-      "StorageMetricsDto": {
-        "type": "object",
-        "properties": {
-          "driver": {
-            "type": "string",
-            "enum": [
-              "local",
-              "s3"
-            ]
-          },
-          "maxFileSizeMb": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "driver",
-          "maxFileSizeMb"
-        ]
-      },
-      "SystemMonitorDto": {
-        "type": "object",
-        "properties": {
-          "capturedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "runtime": {
-            "$ref": "#/components/schemas/RuntimeMetricsDto"
-          },
-          "memory": {
-            "$ref": "#/components/schemas/MemoryMetricsDto"
-          },
-          "cpu": {
-            "$ref": "#/components/schemas/CpuMetricsDto"
-          },
-          "database": {
-            "$ref": "#/components/schemas/DatabaseMetricsDto"
-          },
-          "storage": {
-            "$ref": "#/components/schemas/StorageMetricsDto"
-          }
-        },
-        "required": [
-          "capturedAt",
-          "runtime",
-          "memory",
-          "cpu",
-          "database",
-          "storage"
-        ]
-      },
-      "LoginFailuresDto": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string"
-          },
-          "username": {
-            "type": "string"
-          },
-          "failedCount": {
-            "type": "number"
-          },
-          "locked": {
-            "type": "boolean"
-          },
-          "unlocksAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "lastFailedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastIpAddress": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "userId",
-          "username",
-          "failedCount",
-          "locked",
-          "unlocksAt",
-          "lastFailedAt",
-          "lastIpAddress"
-        ]
-      },
-      "LoginSecurityDto": {
-        "type": "object",
-        "properties": {
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LoginFailuresDto"
-            }
-          },
-          "threshold": {
-            "type": "number"
-          },
-          "lockedAccounts": {
-            "type": "number"
-          },
-          "sourceIps": {
-            "type": "number"
-          },
-          "failedAttempts": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "accounts",
-          "threshold",
-          "lockedAccounts",
-          "sourceIps",
-          "failedAttempts"
         ]
       },
       "AdminUserDto": {
@@ -6301,73 +5601,6 @@
           "name"
         ]
       },
-      "AdminSessionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "remember": {
-            "type": "boolean"
-          },
-          "current": {
-            "type": "boolean"
-          },
-          "userAgent": {
-            "type": "string"
-          },
-          "ipAddress": {
-            "type": "string"
-          },
-          "lastActiveAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "idleExpiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "absoluteExpiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "userId": {
-            "type": "string"
-          },
-          "username": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "roleName": {
-            "type": "string"
-          },
-          "isSuperAdmin": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "remember",
-          "current",
-          "userAgent",
-          "ipAddress",
-          "lastActiveAt",
-          "idleExpiresAt",
-          "absoluteExpiresAt",
-          "createdAt",
-          "userId",
-          "username",
-          "displayName",
-          "roleName",
-          "isSuperAdmin"
-        ]
-      },
       "DepartmentLeaderDto": {
         "type": "object",
         "properties": {
@@ -6728,6 +5961,73 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "AdminSessionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "remember": {
+            "type": "boolean"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "userAgent": {
+            "type": "string"
+          },
+          "ipAddress": {
+            "type": "string"
+          },
+          "lastActiveAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "idleExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "absoluteExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "roleName": {
+            "type": "string"
+          },
+          "isSuperAdmin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "remember",
+          "current",
+          "userAgent",
+          "ipAddress",
+          "lastActiveAt",
+          "idleExpiresAt",
+          "absoluteExpiresAt",
+          "createdAt",
+          "userId",
+          "username",
+          "displayName",
+          "roleName",
+          "isSuperAdmin"
         ]
       },
       "DictOptionDto": {
@@ -7257,6 +6557,706 @@
         "required": [
           "title",
           "content"
+        ]
+      },
+      "ActivityDayDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "logins": {
+            "type": "number"
+          },
+          "operations": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "logins",
+          "operations"
+        ]
+      },
+      "RoleDistributionDto": {
+        "type": "object",
+        "properties": {
+          "roleCode": {
+            "type": "string"
+          },
+          "roleName": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "roleCode",
+          "roleName",
+          "count"
+        ]
+      },
+      "DistributionDto": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "category",
+          "count"
+        ]
+      },
+      "DashboardDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "global",
+              "personal"
+            ]
+          },
+          "activityTrend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDayDto"
+            }
+          },
+          "roleDistribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleDistributionDto"
+            }
+          },
+          "actionBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DistributionDto"
+            }
+          },
+          "deviceDistribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DistributionDto"
+            }
+          }
+        },
+        "required": [
+          "scope",
+          "activityTrend",
+          "roleDistribution",
+          "actionBreakdown",
+          "deviceDistribution"
+        ]
+      },
+      "RetentionDto": {
+        "type": "object",
+        "properties": {
+          "retentionDays": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "retentionDays"
+        ]
+      },
+      "ScheduledJobDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "cronExpression": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/RetentionDto"
+          },
+          "timeoutMs": {
+            "type": "number"
+          },
+          "nextRunAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "lastRunAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "lastStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastDurationMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "lastSummary": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "description",
+          "cronExpression",
+          "enabled",
+          "payload",
+          "timeoutMs",
+          "nextRunAt",
+          "lastRunAt",
+          "lastStatus",
+          "lastDurationMs",
+          "lastSummary",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "UpdateJobDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "cronExpression": {
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/RetentionDto"
+          },
+          "timeoutMs": {
+            "type": "number",
+            "minimum": 1000,
+            "maximum": 300000
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "CleanupResultDto": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "ScheduledJobRunDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "jobCode": {
+            "type": "string"
+          },
+          "triggerType": {
+            "type": "string"
+          },
+          "triggeredByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "triggeredByUsername": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "durationMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "resultJson": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CleanupResultDto"
+              }
+            ]
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "jobId",
+          "jobCode",
+          "triggerType",
+          "triggeredByUserId",
+          "triggeredByUsername",
+          "status",
+          "startedAt",
+          "finishedAt",
+          "durationMs",
+          "resultJson",
+          "errorMessage",
+          "createdAt"
+        ]
+      },
+      "LoginFailuresDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "failedCount": {
+            "type": "number"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "unlocksAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastFailedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastIpAddress": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "username",
+          "failedCount",
+          "locked",
+          "unlocksAt",
+          "lastFailedAt",
+          "lastIpAddress"
+        ]
+      },
+      "LoginSecurityDto": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginFailuresDto"
+            }
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "lockedAccounts": {
+            "type": "number"
+          },
+          "sourceIps": {
+            "type": "number"
+          },
+          "failedAttempts": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "accounts",
+          "threshold",
+          "lockedAccounts",
+          "sourceIps",
+          "failedAttempts"
+        ]
+      },
+      "UploadPolicyDto": {
+        "type": "object",
+        "properties": {
+          "maxFileSizeMb": {
+            "type": "number"
+          },
+          "allowedMimeTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "maxFileSizeMb",
+          "allowedMimeTypes"
+        ]
+      },
+      "PublicSettingsDto": {
+        "type": "object",
+        "properties": {
+          "siteName": {
+            "type": "string"
+          },
+          "siteEdition": {
+            "type": "string"
+          },
+          "siteDescription": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": "string"
+          },
+          "footerText": {
+            "type": "string"
+          },
+          "watermarkEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "watermarkText": {
+            "type": "string",
+            "maxLength": 64,
+            "default": ""
+          },
+          "upload": {
+            "$ref": "#/components/schemas/UploadPolicyDto"
+          }
+        },
+        "required": [
+          "siteName",
+          "siteEdition",
+          "siteDescription",
+          "logoUrl",
+          "footerText",
+          "upload"
+        ]
+      },
+      "SiteSettingsDto": {
+        "type": "object",
+        "properties": {
+          "siteName": {
+            "type": "string"
+          },
+          "siteEdition": {
+            "type": "string"
+          },
+          "siteDescription": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": "string"
+          },
+          "footerText": {
+            "type": "string"
+          },
+          "watermarkEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "watermarkText": {
+            "type": "string",
+            "maxLength": 64,
+            "default": ""
+          }
+        },
+        "required": [
+          "siteName",
+          "siteEdition",
+          "siteDescription",
+          "logoUrl",
+          "footerText"
+        ]
+      },
+      "SecurityPolicyDto": {
+        "type": "object",
+        "properties": {
+          "sessionIdleTimeoutMinutes": {
+            "type": "number"
+          },
+          "rememberMeDays": {
+            "type": "number"
+          },
+          "passwordMinLength": {
+            "type": "number"
+          },
+          "maxLoginFailures": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sessionIdleTimeoutMinutes",
+          "rememberMeDays",
+          "passwordMinLength",
+          "maxLoginFailures"
+        ]
+      },
+      "SettingsDto": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/SiteSettingsDto"
+          },
+          "security": {
+            "$ref": "#/components/schemas/SecurityPolicyDto"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/UploadPolicyDto"
+          }
+        },
+        "required": [
+          "site",
+          "security",
+          "upload"
+        ]
+      },
+      "SettingsBundleDto": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/SettingsDto"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/SettingsDto"
+          }
+        },
+        "required": [
+          "settings",
+          "defaults"
+        ]
+      },
+      "RuntimeMetricsDto": {
+        "type": "object",
+        "properties": {
+          "nodeVersion": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "number"
+          },
+          "uptimeSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "nodeVersion",
+          "platform",
+          "arch",
+          "pid",
+          "uptimeSeconds"
+        ]
+      },
+      "MemoryMetricsDto": {
+        "type": "object",
+        "properties": {
+          "rssBytes": {
+            "type": "number"
+          },
+          "heapUsedBytes": {
+            "type": "number"
+          },
+          "heapTotalBytes": {
+            "type": "number"
+          },
+          "systemTotalBytes": {
+            "type": "number"
+          },
+          "systemFreeBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rssBytes",
+          "heapUsedBytes",
+          "heapTotalBytes",
+          "systemTotalBytes",
+          "systemFreeBytes"
+        ]
+      },
+      "CpuMetricsDto": {
+        "type": "object",
+        "properties": {
+          "cores": {
+            "type": "number"
+          },
+          "loadAverage": {
+            "minItems": 3,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "cores",
+          "loadAverage"
+        ]
+      },
+      "TableCountsDto": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "number"
+          },
+          "roles": {
+            "type": "number"
+          },
+          "activeSessions": {
+            "type": "number"
+          },
+          "auditLogs": {
+            "type": "number"
+          },
+          "storedFiles": {
+            "type": "number"
+          },
+          "departments": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "users",
+          "roles",
+          "activeSessions",
+          "auditLogs",
+          "storedFiles",
+          "departments"
+        ]
+      },
+      "DatabaseMetricsDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "up"
+            ]
+          },
+          "latencyMs": {
+            "type": "number"
+          },
+          "version": {
+            "type": "string"
+          },
+          "databaseSizeBytes": {
+            "type": "number"
+          },
+          "activeConnections": {
+            "type": "number"
+          },
+          "tables": {
+            "$ref": "#/components/schemas/TableCountsDto"
+          }
+        },
+        "required": [
+          "status",
+          "latencyMs",
+          "version",
+          "databaseSizeBytes",
+          "activeConnections",
+          "tables"
+        ]
+      },
+      "StorageMetricsDto": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "enum": [
+              "local",
+              "s3"
+            ]
+          },
+          "maxFileSizeMb": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "driver",
+          "maxFileSizeMb"
+        ]
+      },
+      "SystemMonitorDto": {
+        "type": "object",
+        "properties": {
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/RuntimeMetricsDto"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryMetricsDto"
+          },
+          "cpu": {
+            "$ref": "#/components/schemas/CpuMetricsDto"
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseMetricsDto"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageMetricsDto"
+          }
+        },
+        "required": [
+          "capturedAt",
+          "runtime",
+          "memory",
+          "cpu",
+          "database",
+          "storage"
         ]
       }
     },

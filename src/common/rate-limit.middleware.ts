@@ -2,18 +2,26 @@ import { ERROR_CODES } from './error-codes.js';
 import type { RequestHandler } from 'express';
 import type { RateLimitConfiguration } from '../config/configuration.js';
 
-export function createWriteRateLimiter(configuration: RateLimitConfiguration): {
+const DEFAULT_MAX_TRACKED_KEYS = 50_000;
+
+export function createWriteRateLimiter(
+  configuration: RateLimitConfiguration,
+  options?: { readonly maxKeys?: number },
+): {
   handle: RequestHandler;
   close: () => void;
 } {
+  const maxKeys = Math.max(1, options?.maxKeys ?? DEFAULT_MAX_TRACKED_KEYS);
   const windows = new Map<string, number[]>();
-  // AI modified: expired counters must be reclaimed even when a client never returns.
-  const cleanup = setInterval(() => {
-    const now = Date.now();
+  const sweepExpired = (cutoff: number) => {
     for (const [key, timestamps] of windows) {
-      if (timestamps[timestamps.length - 1]! <= now - configuration.windowMs)
+      if (!timestamps.length || timestamps[timestamps.length - 1]! <= cutoff)
         windows.delete(key);
     }
+  };
+  // AI modified: expired counters must be reclaimed even when a client never returns.
+  const cleanup = setInterval(() => {
+    sweepExpired(Date.now() - configuration.windowMs);
   }, configuration.windowMs).unref();
   const handle: RequestHandler = (request, response, next) => {
     // Express route matching is case-insensitive and accepts a trailing slash.
@@ -33,14 +41,26 @@ export function createWriteRateLimiter(configuration: RateLimitConfiguration): {
     const limit = configuration[group];
     const key = `${group}:${request.ip ?? request.socket.remoteAddress}`;
     const now = Date.now();
+    const cutoff = now - configuration.windowMs;
     let timestamps = windows.get(key);
     if (!timestamps) {
+      if (windows.size >= maxKeys) {
+        sweepExpired(cutoff);
+        while (windows.size >= maxKeys) {
+          const oldestKey = windows.keys().next().value;
+          if (oldestKey === undefined) break;
+          windows.delete(oldestKey);
+        }
+      }
       timestamps = [];
+      windows.set(key, timestamps);
+    } else {
+      // Refresh LRU position so active clients are not evicted before idle ones.
+      windows.delete(key);
       windows.set(key, timestamps);
     }
     // AI modified: count only accepted writes within the trailing window, even across a bucket boundary.
     let expired = 0;
-    const cutoff = now - configuration.windowMs;
     while (expired < timestamps.length && timestamps[expired]! <= cutoff)
       expired++;
     if (expired) timestamps.splice(0, expired);

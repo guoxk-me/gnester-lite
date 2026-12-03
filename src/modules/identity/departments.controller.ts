@@ -1,12 +1,29 @@
 import {
-  asRecord,
-  FieldValidator,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import {
+  ApiBody,
+  ApiExtraModels,
+  ApiQuery,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import { RequirePermission } from '../../common/auth-decorators.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { schemaPipe } from '../../common/schema-validation.pipe.js';
+import {
   parseBooleanFlag,
   parsePagination,
 } from '../../common/request-parsers.js';
-import { ERROR_CODES } from '../../common/error-codes.js';
 import { ApiData } from '../../openapi/admin-response.js';
-import { AdminUserDto } from '../../openapi/users.dto.js';
 import {
   CreateDepartmentDto,
   DepartmentDto,
@@ -17,41 +34,25 @@ import {
   TransferredMembersDto,
   UpdateDepartmentDto,
 } from '../../openapi/departments.dto.js';
-import {
-  ApiBody,
-  ApiQuery,
-  ApiTags,
-  ApiExtraModels,
-  getSchemaPath,
-} from '@nestjs/swagger';
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Inject,
-  Param,
-  Patch,
-  Post,
-  Query,
-  Req,
-} from '@nestjs/common';
-import { AppError } from '../../common/app-error.js';
-import { RequirePermission } from '../../common/auth-decorators.js';
+import { AdminUserDto } from '../../openapi/users.dto.js';
+import type { AppAbility } from '../access/access.types.js';
 import { DepartmentsAdminService } from './departments-admin.service.js';
+import {
+  CurrentAbility,
+  CurrentPrincipal,
+} from './identity-param.decorators.js';
+import {
+  type CreateDepartmentPayload,
+  createDepartmentSchema,
+  type ReorderDepartmentPayload,
+  reorderDepartmentSchema,
+  type TransferMembersPayload,
+  transferMembersSchema,
+  type UpdateDepartmentPayload,
+  updateDepartmentSchema,
+} from './identity.schemas.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 import { UsersAdminService } from './users-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
-
-function parseSortOrder(raw: unknown): number {
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(-9999, Math.min(9999, Math.trunc(value)));
-}
-
-function parseNullableId(raw: unknown): string | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
-}
 
 @ApiTags('departments')
 @Controller('api/departments')
@@ -67,15 +68,16 @@ export class DepartmentsController {
   @ApiQuery({ name: 'includeDisabled', required: false, type: Boolean })
   async tree(
     @Query('includeDisabled') includeDisabled: string | undefined,
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+    @CurrentAbility() ability?: AppAbility,
   ) {
     const wantsAll = parseBooleanFlag(includeDisabled);
-    const canReadAll = Boolean(request.ability?.can('read', 'Department'));
+    const canReadAll = Boolean(ability?.can('read', 'Department'));
     const nodes = await this.departmentsAdmin.listDepartmentTree(
       {
         enabledOnly: !(wantsAll && canReadAll),
       },
-      request.principal!,
+      principal,
     );
     return { data: nodes };
   }
@@ -88,7 +90,7 @@ export class DepartmentsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listMembers(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Param('id') id: string,
     @Query('keyword') keyword?: string,
     @Query('includeChildren') includeChildren?: string,
@@ -108,7 +110,7 @@ export class DepartmentsController {
         includeSubDepartments,
         ...parsePagination({ page, pageSize }, { maxPage: Infinity }),
       },
-      request.principal!,
+      principal,
     );
     return { data: result };
   }
@@ -118,18 +120,12 @@ export class DepartmentsController {
   @ApiData(TransferredMembersDto, 201)
   @ApiBody({ type: TransferMembersDto })
   async transferMembers(
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Body(schemaPipe(transferMembersSchema)) input: TransferMembersPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const userIds = Array.isArray(input.userIds)
-      ? input.userIds.filter((item): item is string => typeof item === 'string')
-      : [];
-    const targetDepartmentId = parseNullableId(input.targetDepartmentId);
-
     const result = await this.departmentsAdmin.transferDepartmentMembers(
-      { userIds, targetDepartmentId },
-      request.principal!,
+      input,
+      principal,
     );
     return { data: result };
   }
@@ -138,41 +134,13 @@ export class DepartmentsController {
   @Post()
   @ApiData(DepartmentWithLeaderDto, 201)
   @ApiBody({ type: CreateDepartmentDto })
-  async create(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
-    const input = asRecord(body);
-    const parentId = parseNullableId(input.parentId);
-    const code = typeof input.code === 'string' ? input.code.trim() : '';
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const leaderUserId =
-      'leaderUserId' in input ? parseNullableId(input.leaderUserId) : undefined;
-    const leaderName =
-      typeof input.leaderName === 'string' ? input.leaderName.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description.trim() : '';
-    const sortOrder = parseSortOrder(input.sortOrder);
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-
-    const validation = new FieldValidator();
-    if (!code || !/^[a-z][a-z0-9_-]{1,63}$/.test(code)) {
-      validation.errors.code = '部门编码须以小写字母开头，长度 2-64 位';
-    }
-    if (!name || name.length > 64) {
-      validation.errors.name = '部门名称不能为空且不超过 64 个字符';
-    }
-    validation.assertValid('部门参数校验未通过');
-
+  async create(
+    @Body(schemaPipe(createDepartmentSchema)) input: CreateDepartmentPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
     const created = await this.departmentsAdmin.createDepartment(
-      {
-        parentId,
-        code,
-        name,
-        leaderUserId,
-        leaderName,
-        sortOrder,
-        enabled,
-        description,
-      },
-      request.principal!,
+      input,
+      principal,
     );
     return { data: created };
   }
@@ -182,25 +150,14 @@ export class DepartmentsController {
   @ApiData(DepartmentDto)
   @ApiBody({ type: ReorderDepartmentDto })
   async reorder(
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @Body(schemaPipe(reorderDepartmentSchema)) input: ReorderDepartmentPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const direction = input.direction;
-    if (direction !== 'up' && direction !== 'down') {
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '排序方向仅支持 up 或 down',
-        fieldErrors: { direction: '排序方向仅支持 up 或 down' },
-      });
-    }
-
     const updated = await this.departmentsAdmin.reorderDepartment(
       id,
-      direction,
-      request.principal!,
+      input.direction,
+      principal,
     );
     return { data: updated };
   }
@@ -226,55 +183,14 @@ export class DepartmentsController {
     },
   })
   async update(
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @Body(schemaPipe(updateDepartmentSchema)) input: UpdateDepartmentPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const parentId = parseNullableId(input.parentId);
-    // AI modified: a parent-only PATCH uses the same permission, cycle checks and audit trail as an edit.
-    if (
-      Object.keys(input).length === 1 &&
-      (input.parentId === null || parentId !== null)
-    ) {
-      const updated = await this.departmentsAdmin.updateDepartment(
-        id,
-        { parentId },
-        request.principal!,
-      );
-      return { data: updated };
-    }
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const leaderUserId =
-      'leaderUserId' in input ? parseNullableId(input.leaderUserId) : undefined;
-    const leaderName =
-      typeof input.leaderName === 'string' ? input.leaderName.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description.trim() : '';
-    const sortOrder = parseSortOrder(input.sortOrder);
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-
-    if (!name || name.length > 64) {
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '部门名称不能为空且不超过 64 个字符',
-        fieldErrors: { name: '部门名称不能为空且不超过 64 个字符' },
-      });
-    }
-
     const updated = await this.departmentsAdmin.updateDepartment(
       id,
-      {
-        parentId,
-        name,
-        leaderUserId,
-        leaderName,
-        sortOrder,
-        enabled,
-        description,
-      },
-      request.principal!,
+      input,
+      principal,
     );
     return { data: updated };
   }
@@ -286,8 +202,11 @@ export class DepartmentsController {
     required: ['deleted'],
     properties: { deleted: { type: 'boolean' } },
   })
-  async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.departmentsAdmin.deleteDepartment(id, request.principal!);
+  async remove(
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    await this.departmentsAdmin.deleteDepartment(id, principal);
     return { data: { deleted: true } };
   }
 }

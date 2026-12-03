@@ -1,7 +1,3 @@
-import { parsePagination } from '../../common/request-parsers.js';
-import { ApiData } from '../../openapi/admin-response.js';
-import { AdminSessionDto } from '../../openapi/sessions.dto.js';
-import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Delete,
@@ -9,16 +5,21 @@ import {
   Inject,
   Param,
   Query,
-  Req,
   Res,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { SuperAdminOnly } from '../../common/auth-decorators.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { parsePagination } from '../../common/request-parsers.js';
 import { formatClearedSessionCookie } from '../../common/tokens.js';
 import type { HttpConfiguration } from '../../config/configuration.js';
+import { ApiData } from '../../openapi/admin-response.js';
+import { AdminSessionDto } from '../../openapi/sessions.dto.js';
+import { CurrentPrincipal } from './identity-param.decorators.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 import { UsersAdminService } from './users-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
 
 @SuperAdminOnly()
 @ApiTags('sessions')
@@ -36,12 +37,12 @@ export class AdminSessionsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async list(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.usersAdmin.listAdminSessions(request.principal!, {
+    const result = await this.usersAdmin.listAdminSessions(principal, {
       keyword,
       ...parsePagination({ page, pageSize }),
     });
@@ -55,12 +56,12 @@ export class AdminSessionsController {
     properties: { revoked: { type: 'boolean' } },
   })
   async revoke(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.usersAdmin.revokeAdminSession(request.principal!, id);
-    if (id === request.principal!.session.id) {
+    await this.usersAdmin.revokeAdminSession(principal, id);
+    if (id === principal.session.id) {
       response.setHeader(
         'Set-Cookie',
         formatClearedSessionCookie(

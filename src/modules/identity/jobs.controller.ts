@@ -8,9 +8,9 @@ import {
   Query,
   Req,
   Inject,
-  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiQuery, ApiBody, ApiParam } from '@nestjs/swagger';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
 import { ApiData } from '../../openapi/admin-response.js';
 import {
   ScheduledJobDto,
@@ -49,7 +49,7 @@ export class JobsController {
   @ApiBody({ type: UpdateJobDto })
   @ApiData(ScheduledJobDto)
   async update(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', ParseUuidParamPipe) id: string,
     @Body() input: unknown,
     @Req() req: AuthenticatedRequest,
   ) {
@@ -59,7 +59,7 @@ export class JobsController {
   @ApiParam({ name: 'id', type: String })
   @ApiData(ScheduledJobRunDto, 201)
   async run(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', ParseUuidParamPipe) id: string,
     @Req() req: AuthenticatedRequest,
   ) {
     return { data: await this.admin.run(id, req) };
@@ -77,7 +77,7 @@ export class JobsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async runs(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', ParseUuidParamPipe) id: string,
     @Query()
     query: {
       status?: RunStatus;

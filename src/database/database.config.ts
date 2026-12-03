@@ -49,5 +49,9 @@ export function configureDatabase(
     migrationsRun: false,
     logging: false,
     connectTimeoutMS: 5000,
+    extra: {
+      max: 20,
+      idleTimeoutMillis: 30_000,
+    },
   };
 }

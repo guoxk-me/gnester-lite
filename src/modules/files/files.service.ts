@@ -4,10 +4,11 @@ import { S3StorageDriver } from './s3.driver.js';
 import { completeWrite } from '../../common/complete-write.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { escapeLikePattern, isUuid } from '../../common/request-parsers.js';
 import type {
   HttpConfiguration,
   StorageConfiguration,
@@ -22,15 +23,10 @@ import {
   type UploadStoredFileInput,
 } from './files.types.js';
 import { LocalDiskStorageDriver } from './local-disk.driver.js';
+import { assertFileSignature } from './file-signature.js';
 import { StoredFileEntity } from './stored-file.entity.js';
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_MIME_SET = new Set<string>(ALLOWED_FILE_MIME_TYPES);
-
-function isUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
-}
 
 function sanitizeExtension(originalName: string): string {
   const raw = extname(originalName).toLowerCase();
@@ -72,7 +68,7 @@ function toDto(entity: StoredFileEntity): StoredFileDto {
 }
 
 @Injectable()
-export class FilesService {
+export class FilesService implements OnModuleDestroy {
   private readonly storage: StorageConfiguration;
   private readonly uploadDriver: StorageDriver;
   private readonly local: LocalDiskStorageDriver;
@@ -157,6 +153,7 @@ export class FilesService {
         message: `文件大小不能超过 ${maxMb} MB`,
       });
     }
+    assertFileSignature(mimeType, input.buffer);
 
     const now = new Date();
     const year = String(now.getUTCFullYear());
@@ -222,8 +219,8 @@ export class FilesService {
     const keyword = query.keyword?.trim();
     if (keyword) {
       qb.andWhere(
-        '(file.original_name ILIKE :pattern OR file.uploader_name ILIKE :pattern OR file.mime_type ILIKE :pattern)',
-        { pattern: `%${keyword}%` },
+        "(file.original_name ILIKE :pattern ESCAPE '\\' OR file.uploader_name ILIKE :pattern ESCAPE '\\' OR file.mime_type ILIKE :pattern ESCAPE '\\')",
+        { pattern: `%${escapeLikePattern(keyword)}%` },
       );
     }
 
@@ -234,8 +231,8 @@ export class FilesService {
 
     const mimePrefix = query.mimePrefix?.trim();
     if (mimePrefix) {
-      qb.andWhere('file.mime_type LIKE :mimePrefix', {
-        mimePrefix: `${mimePrefix}%`,
+      qb.andWhere("file.mime_type LIKE :mimePrefix ESCAPE '\\'", {
+        mimePrefix: `${escapeLikePattern(mimePrefix)}%`,
       });
     }
 

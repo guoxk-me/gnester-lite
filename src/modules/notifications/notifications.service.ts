@@ -4,6 +4,7 @@ import { completeWrite } from '../../common/complete-write.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { escapeLikePattern, isUuid } from '../../common/request-parsers.js';
 import { AnnouncementEntity } from './announcement.entity.js';
 import type {
   AnnouncementItemDto,
@@ -16,13 +17,6 @@ import type {
   SendDirectNotificationInput,
 } from './notifications.types.js';
 import { UserNotificationEntity } from './user-notification.entity.js';
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
-}
 
 function toNotificationDto(
   entity: UserNotificationEntity,
@@ -117,8 +111,8 @@ export class NotificationsService {
     const keyword = query.keyword?.trim();
     if (keyword) {
       qb.andWhere(
-        '(notification.title ILIKE :pattern OR notification.content ILIKE :pattern)',
-        { pattern: `%${keyword}%` },
+        "(notification.title ILIKE :pattern ESCAPE '\\' OR notification.content ILIKE :pattern ESCAPE '\\')",
+        { pattern: `%${escapeLikePattern(keyword)}%` },
       );
     }
 
@@ -234,8 +228,8 @@ export class NotificationsService {
     const keyword = query.keyword?.trim();
     if (keyword) {
       qb.andWhere(
-        '(announcement.title ILIKE :pattern OR announcement.content ILIKE :pattern)',
-        { pattern: `%${keyword}%` },
+        "(announcement.title ILIKE :pattern ESCAPE '\\' OR announcement.content ILIKE :pattern ESCAPE '\\')",
+        { pattern: `%${escapeLikePattern(keyword)}%` },
       );
     }
 

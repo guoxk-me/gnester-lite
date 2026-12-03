@@ -51,28 +51,33 @@ export class RolesAdminService {
     actor?: AuthenticatedPrincipal,
   ): Promise<RoleRecord> {
     await this.dataScope.validateScopeDepartments(input);
-    const created = await this.access.createRole(input);
-    if (actor) {
-      await this.audit.recordBestEffort({
-        actorUserId: actor.user.id,
-        actorUsername: actor.user.username,
-        actorDisplayName: actor.user.displayName,
-        action: 'admin.role_created',
-        targetType: 'role',
-        targetId: created.id,
-        targetLabel: `${created.name} (${created.code})`,
-        status: 'success',
-        ipAddress: actor.session.ipAddress,
-        userAgent: actor.session.userAgent,
-        detail: {
-          code: created.code,
-          permissions: created.permissions.map(
-            (p) => `${p.action}:${p.subject}`,
-          ),
-        },
-      });
-    }
-    return created;
+    return this.dataSource.transaction(async (manager) => {
+      const created = await this.access.createRole(input, manager);
+      if (actor) {
+        await this.audit.record(
+          {
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            actorDisplayName: actor.user.displayName,
+            action: 'admin.role_created',
+            targetType: 'role',
+            targetId: created.id,
+            targetLabel: `${created.name} (${created.code})`,
+            status: 'success',
+            ipAddress: actor.session.ipAddress,
+            userAgent: actor.session.userAgent,
+            detail: {
+              code: created.code,
+              permissions: created.permissions.map(
+                (p) => `${p.action}:${p.subject}`,
+              ),
+            },
+          },
+          manager,
+        );
+      }
+      return created;
+    });
   }
 
   async updateRole(
@@ -81,31 +86,36 @@ export class RolesAdminService {
     actor?: AuthenticatedPrincipal,
   ): Promise<RoleRecord> {
     await this.dataScope.validateScopeDepartments(input);
-    const updated = await this.access.updateRole(id, input);
-    if (actor) {
-      await this.audit.recordBestEffort({
-        actorUserId: actor.user.id,
-        actorUsername: actor.user.username,
-        actorDisplayName: actor.user.displayName,
-        action: 'admin.role_updated',
-        targetType: 'role',
-        targetId: updated.id,
-        targetLabel: `${updated.name} (${updated.code})`,
-        status: 'success',
-        ipAddress: actor.session.ipAddress,
-        userAgent: actor.session.userAgent,
-        detail: {
-          permissions: updated.permissions.map(
-            (p) => `${p.action}:${p.subject}`,
-          ),
-        },
-      });
-    }
-    return updated;
+    return this.dataSource.transaction(async (manager) => {
+      const updated = await this.access.updateRole(id, input, manager);
+      if (actor) {
+        await this.audit.record(
+          {
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            actorDisplayName: actor.user.displayName,
+            action: 'admin.role_updated',
+            targetType: 'role',
+            targetId: updated.id,
+            targetLabel: `${updated.name} (${updated.code})`,
+            status: 'success',
+            ipAddress: actor.session.ipAddress,
+            userAgent: actor.session.userAgent,
+            detail: {
+              permissions: updated.permissions.map(
+                (p) => `${p.action}:${p.subject}`,
+              ),
+            },
+          },
+          manager,
+        );
+      }
+      return updated;
+    });
   }
 
   async deleteRole(id: string, actor?: AuthenticatedPrincipal): Promise<void> {
-    const deleted = await this.dataSource.transaction(async (manager) => {
+    await this.dataSource.transaction(async (manager) => {
       const role = await this.access.findByIdForUpdate(id, manager);
       if (!role) {
         throw new AppError({
@@ -130,21 +140,23 @@ export class RolesAdminService {
         });
       }
       await this.access.deleteRole(id, manager);
-      return role;
+      if (actor) {
+        await this.audit.record(
+          {
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            actorDisplayName: actor.user.displayName,
+            action: 'admin.role_deleted',
+            targetType: 'role',
+            targetId: role.id,
+            targetLabel: `${role.name} (${role.code})`,
+            status: 'success',
+            ipAddress: actor.session.ipAddress,
+            userAgent: actor.session.userAgent,
+          },
+          manager,
+        );
+      }
     });
-    if (actor) {
-      await this.audit.recordBestEffort({
-        actorUserId: actor.user.id,
-        actorUsername: actor.user.username,
-        actorDisplayName: actor.user.displayName,
-        action: 'admin.role_deleted',
-        targetType: 'role',
-        targetId: deleted.id,
-        targetLabel: `${deleted.name} (${deleted.code})`,
-        status: 'success',
-        ipAddress: actor.session.ipAddress,
-        userAgent: actor.session.userAgent,
-      });
-    }
   }
 }

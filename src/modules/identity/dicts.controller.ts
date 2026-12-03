@@ -1,23 +1,4 @@
 import {
-  asRecord,
-  FieldValidator,
-  parseBooleanFlag,
-  parsePagination,
-} from '../../common/request-parsers.js';
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { ApiData } from '../../openapi/admin-response.js';
-import { BatchImportReportDto } from '../../openapi/imports.dto.js';
-import {
-  CreateDictTypeDto,
-  DictItemDto,
-  DictOptionDto,
-  DictTypeDto,
-  ImportDictItemsDto,
-  UpdateDictTypeDto,
-  WriteDictItemDto,
-} from '../../openapi/dicts.dto.js';
-import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
-import {
   Body,
   Controller,
   Delete,
@@ -27,27 +8,37 @@ import {
   Patch,
   Post,
   Query,
-  Req,
 } from '@nestjs/common';
-import { AppError } from '../../common/app-error.js';
+import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '../../common/auth-decorators.js';
-import { DICT_COLORS, type DictColor } from '../dicts/dicts.types.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import { schemaPipe } from '../../common/schema-validation.pipe.js';
+import {
+  parseBooleanFlag,
+  parsePagination,
+} from '../../common/request-parsers.js';
+import { ApiData } from '../../openapi/admin-response.js';
+import {
+  CreateDictTypeDto,
+  DictItemDto,
+  DictOptionDto,
+  DictTypeDto,
+  ImportDictItemsDto,
+  UpdateDictTypeDto,
+  WriteDictItemDto,
+} from '../../openapi/dicts.dto.js';
+import { BatchImportReportDto } from '../../openapi/imports.dto.js';
 import { DictsAdminService } from './dicts-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
-
-const COLOR_SET = new Set<string>(DICT_COLORS);
-
-function parseColor(raw: unknown): DictColor {
-  return typeof raw === 'string' && COLOR_SET.has(raw)
-    ? (raw as DictColor)
-    : 'default';
-}
-
-function parseSortOrder(raw: unknown): number {
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(-9999, Math.min(9999, Math.trunc(value)));
-}
+import { CurrentPrincipal } from './identity-param.decorators.js';
+import {
+  type CreateDictTypePayload,
+  createDictTypeSchema,
+  type UpdateDictTypePayload,
+  updateDictTypeSchema,
+  type WriteDictItemPayload,
+  writeDictItemSchema,
+} from './identity.schemas.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 
 @ApiTags('dicts')
 @Controller('api/dicts')
@@ -85,29 +76,10 @@ export class DictsController {
   @ApiData(DictTypeDto, 201)
   @ApiBody({ type: CreateDictTypeDto })
   async createType(
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Body(schemaPipe(createDictTypeSchema)) input: CreateDictTypePayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const code = typeof input.code === 'string' ? input.code.trim() : '';
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description.trim() : '';
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-
-    const validation = new FieldValidator();
-    if (!code || !/^[a-z][a-z0-9_-]{1,63}$/.test(code)) {
-      validation.errors.code = '字典编码须以小写字母开头，长度 2-64 位';
-    }
-    if (!name || name.length > 64) {
-      validation.errors.name = '字典名称不能为空且不超过 64 个字符';
-    }
-    validation.assertValid('字典类型参数校验未通过');
-
-    const created = await this.dictionaries.createDictType(
-      { code, name, description, enabled },
-      request.principal!,
-    );
+    const created = await this.dictionaries.createDictType(input, principal);
     return { data: created };
   }
 
@@ -116,29 +88,14 @@ export class DictsController {
   @ApiData(DictTypeDto)
   @ApiBody({ type: UpdateDictTypeDto })
   async updateType(
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @Body(schemaPipe(updateDictTypeSchema)) input: UpdateDictTypePayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description.trim() : '';
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-
-    if (!name || name.length > 64) {
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '字典名称不能为空且不超过 64 个字符',
-        fieldErrors: { name: '字典名称不能为空且不超过 64 个字符' },
-      });
-    }
-
     const updated = await this.dictionaries.updateDictType(
       id,
-      { name, description, enabled },
-      request.principal!,
+      input,
+      principal,
     );
     return { data: updated };
   }
@@ -151,10 +108,10 @@ export class DictsController {
     properties: { deleted: { type: 'boolean' } },
   })
   async deleteType(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    await this.dictionaries.deleteDictType(id, request.principal!);
+    await this.dictionaries.deleteDictType(id, principal);
     return { data: { deleted: true } };
   }
 
@@ -163,18 +120,15 @@ export class DictsController {
   @ApiData(BatchImportReportDto, 201)
   @ApiBody({ type: ImportDictItemsDto })
   async importItems(
-    @Param('typeId') typeId: string,
+    @Param('typeId', ParseUuidParamPipe) typeId: string,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
     return {
-      data: await this.dictionaries.importDictItems(
-        typeId,
-        body,
-        request.principal!,
-      ),
+      data: await this.dictionaries.importDictItems(typeId, body, principal),
     };
   }
+
   @RequirePermission('manage', 'Dict')
   @Get('types/:typeId/items')
   @ApiData(DictItemDto, 200, 'page')
@@ -183,7 +137,7 @@ export class DictsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async listItems(
-    @Param('typeId') typeId: string,
+    @Param('typeId', ParseUuidParamPipe) typeId: string,
     @Query('keyword') keyword?: string,
     @Query('enabledOnly') enabledOnly?: string,
     @Query('page') page?: string,
@@ -203,39 +157,13 @@ export class DictsController {
   @ApiData(DictItemDto, 201)
   @ApiBody({ type: WriteDictItemDto })
   async createItem(
-    @Param('typeId') typeId: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('typeId', ParseUuidParamPipe) typeId: string,
+    @Body(schemaPipe(writeDictItemSchema)) input: WriteDictItemPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const label = typeof input.label === 'string' ? input.label.trim() : '';
-    const value = typeof input.value === 'string' ? input.value.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description.trim() : '';
-    const sortOrder = parseSortOrder(input.sortOrder);
-    const color = parseColor(input.color);
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-
-    const validation = new FieldValidator();
-    if (!label || label.length > 64) {
-      validation.errors.label = '标签不能为空且不超过 64 个字符';
-    }
-    if (!value || value.length > 64) {
-      validation.errors.value = '键值不能为空且不超过 64 个字符';
-    }
-    validation.assertValid('字典项参数校验未通过');
-
     const created = await this.dictionaries.createDictItem(
-      {
-        dictTypeId: typeId,
-        label,
-        value,
-        sortOrder,
-        color,
-        enabled,
-        description,
-      },
-      request.principal!,
+      { dictTypeId: typeId, ...input },
+      principal,
     );
     return { data: created };
   }
@@ -245,34 +173,16 @@ export class DictsController {
   @ApiData(DictItemDto)
   @ApiBody({ type: WriteDictItemDto })
   async updateItem(
-    @Param('typeId') typeId: string,
-    @Param('itemId') itemId: string,
-    @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @Param('typeId', ParseUuidParamPipe) typeId: string,
+    @Param('itemId', ParseUuidParamPipe) itemId: string,
+    @Body(schemaPipe(writeDictItemSchema)) input: WriteDictItemPayload,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    const input = asRecord(body);
-    const label = typeof input.label === 'string' ? input.label.trim() : '';
-    const value = typeof input.value === 'string' ? input.value.trim() : '';
-    const description =
-      typeof input.description === 'string' ? input.description.trim() : '';
-    const sortOrder = parseSortOrder(input.sortOrder);
-    const color = parseColor(input.color);
-    const enabled = typeof input.enabled === 'boolean' ? input.enabled : true;
-
-    const validation = new FieldValidator();
-    if (!label || label.length > 64) {
-      validation.errors.label = '标签不能为空且不超过 64 个字符';
-    }
-    if (!value || value.length > 64) {
-      validation.errors.value = '键值不能为空且不超过 64 个字符';
-    }
-    validation.assertValid('字典项参数校验未通过');
-
     const updated = await this.dictionaries.updateDictItem(
       typeId,
       itemId,
-      { label, value, sortOrder, color, enabled, description },
-      request.principal!,
+      input,
+      principal,
     );
     return { data: updated };
   }
@@ -285,11 +195,11 @@ export class DictsController {
     properties: { deleted: { type: 'boolean' } },
   })
   async deleteItem(
-    @Param('typeId') typeId: string,
-    @Param('itemId') itemId: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('typeId', ParseUuidParamPipe) typeId: string,
+    @Param('itemId', ParseUuidParamPipe) itemId: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    await this.dictionaries.deleteDictItem(typeId, itemId, request.principal!);
+    await this.dictionaries.deleteDictItem(typeId, itemId, principal);
     return { data: { deleted: true } };
   }
 }

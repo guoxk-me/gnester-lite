@@ -2,9 +2,10 @@ import { parsePagination } from '../../common/request-parsers.js';
 import type { Response } from 'express';
 import { ApiData } from '../../openapi/admin-response.js';
 import { AuditLogDto } from '../../openapi/governance.dto.js';
-import type { AuthenticatedRequest } from './identity.types.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
+import { CurrentPrincipal } from './identity-param.decorators.js';
 import { ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Controller, Get, Inject, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Query, Res } from '@nestjs/common';
 import { RequirePermission } from '../../common/auth-decorators.js';
 import type { AuditStatus } from '../audit/audit.types.js';
 import { GovernanceService } from './governance.service.js';
@@ -27,7 +28,7 @@ export class AuditLogsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async list(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('keyword') keyword?: string,
     @Query('action') action?: string,
     @Query('status') status?: string,
@@ -47,7 +48,7 @@ export class AuditLogsController {
         dateTo,
         ...parsePagination({ page, pageSize }),
       },
-      request.principal!,
+      principal,
     );
     return { data: result };
   }
@@ -68,7 +69,7 @@ export class AuditLogsController {
   })
   @Get('export')
   async exportCsv(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Res({ passthrough: true }) response: Response,
     @Query('keyword') keyword?: string,
     @Query('action') action?: string,
@@ -85,7 +86,7 @@ export class AuditLogsController {
         dateFrom,
         dateTo,
       },
-      request.principal!,
+      principal,
     );
     response.setHeader('Content-Type', 'text/csv; charset=utf-8');
     response.setHeader(

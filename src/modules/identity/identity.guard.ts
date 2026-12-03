@@ -8,14 +8,12 @@ import {
 import { Reflector } from '@nestjs/core';
 import { AppError } from '../../common/app-error.js';
 import {
-  ALLOW_MUST_CHANGE_PASSWORD_KEY,
-  IS_PUBLIC_KEY,
-  REQUIRED_PERMISSION_KEY,
-  AUTH_CONTEXT_MODE_KEY,
-  SUPER_ADMIN_ONLY_KEY,
-  SKIP_SESSION_ACTIVITY_KEY,
-  type PermissionRequirement,
-  type AuthContextMode,
+  AllowMustChangePasswordMeta,
+  AuthContextModeMeta,
+  PublicMeta,
+  RequiredPermissionMeta,
+  SkipSessionActivityMeta,
+  SuperAdminOnlyMeta,
 } from '../../common/auth-decorators.js';
 import {
   AUTH_CONTEXT_HEADER,
@@ -72,17 +70,14 @@ export class IdentityGuard implements CanActivate {
     assertSameOriginCsrf(request);
 
     const targets = [context.getHandler(), context.getClass()];
-    const isPublic = this.reflector.getAllAndOverride<boolean>(
-      IS_PUBLIC_KEY,
-      targets,
-    );
+    const isPublic = this.reflector.getAllAndOverride(PublicMeta, targets);
     if (isPublic) return true;
 
     const cookies = parseCookies(request.headers.cookie);
     const rawToken = cookies[SESSION_COOKIE_NAME];
     const principal = await this.auth.resolvePrincipal(rawToken, {
-      touchActivity: !this.reflector.getAllAndOverride<boolean>(
-        SKIP_SESSION_ACTIVITY_KEY,
+      touchActivity: !this.reflector.getAllAndOverride(
+        SkipSessionActivityMeta,
         targets,
       ),
     });
@@ -94,8 +89,8 @@ export class IdentityGuard implements CanActivate {
       });
     }
 
-    const contextMode = this.reflector.getAllAndOverride<AuthContextMode>(
-      AUTH_CONTEXT_MODE_KEY,
+    const contextMode = this.reflector.getAllAndOverride(
+      AuthContextModeMeta,
       targets,
     );
     const headerValue = request.headers[AUTH_CONTEXT_HEADER];
@@ -115,8 +110,8 @@ export class IdentityGuard implements CanActivate {
       }
     }
 
-    const allowMustChange = this.reflector.getAllAndOverride<boolean>(
-      ALLOW_MUST_CHANGE_PASSWORD_KEY,
+    const allowMustChange = this.reflector.getAllAndOverride(
+      AllowMustChangePasswordMeta,
       targets,
     );
     if (principal.user.mustChangePassword && !allowMustChange) {
@@ -127,8 +122,8 @@ export class IdentityGuard implements CanActivate {
       });
     }
 
-    const superAdminOnly = this.reflector.getAllAndOverride<boolean>(
-      SUPER_ADMIN_ONLY_KEY,
+    const superAdminOnly = this.reflector.getAllAndOverride(
+      SuperAdminOnlyMeta,
       targets,
     );
     if (superAdminOnly && !principal.isSuperAdmin) {
@@ -141,11 +136,10 @@ export class IdentityGuard implements CanActivate {
 
     const ability = this.auth.createAbilityForPrincipal(principal);
 
-    const requiredPermission =
-      this.reflector.getAllAndOverride<PermissionRequirement>(
-        REQUIRED_PERMISSION_KEY,
-        targets,
-      );
+    const requiredPermission = this.reflector.getAllAndOverride(
+      RequiredPermissionMeta,
+      targets,
+    );
     if (
       requiredPermission &&
       !ability.can(

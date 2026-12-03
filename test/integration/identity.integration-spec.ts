@@ -1231,6 +1231,42 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(400);
 
+    // Spoofed MIME type whose magic bytes do not match image/png is rejected with 400
+    const spoofedPng = await request(http)
+      .post('/api/files/upload')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .attach('file', Buffer.from('<script>alert(1)</script>', 'utf8'), {
+        filename: 'fake.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+    expect(spoofedPng.body.code).toBe('FILE_TYPE_NOT_ALLOWED');
+
+    // Payload exceeding configured STORAGE_MAX_FILE_SIZE_MB is rejected at Multer layer with 413
+    const oversizedUpload = await request(http)
+      .post('/api/files/upload')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .attach('file', Buffer.alloc(10 * 1024 * 1024 + 1, 0x61), {
+        filename: 'too-large.txt',
+        contentType: 'text/plain',
+      })
+      .expect(413);
+    expect(oversizedUpload.body.code).toBe('FILE_TOO_LARGE');
+
+    // LIKE wildcards in keyword search are matched literally rather than matching all records
+    const wildcardUsers = await request(http)
+      .get('/api/users?keyword=%25')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(200);
+    expect(wildcardUsers.body.data.total).toBe(0);
+
     // Unauthenticated file content request must still be rejected with 401
     await request(http).get(`/api/files/${uploadedFileId}/content`).expect(401);
 

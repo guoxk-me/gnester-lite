@@ -18,30 +18,38 @@ import {
 } from '@nestjs/swagger';
 import {
   Body,
+  type CallHandler,
   Controller,
   Delete,
+  type ExecutionContext,
   Get,
   Inject,
+  Injectable,
+  type NestInterceptor,
   Param,
+  PayloadTooLargeException,
   Post,
   Query,
-  Req,
   Res,
   StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { readOperationId } from '../../common/complete-write.js';
+import type { Observable } from 'rxjs';
 import { AppError } from '../../common/app-error.js';
 import {
   AllowMustChangePassword,
   RequirePermission,
   OptionalAuthContext,
 } from '../../common/auth-decorators.js';
+import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
+import type { HttpConfiguration } from '../../config/configuration.js';
 import { FilesAdminService } from './files-admin.service.js';
-import type { AuthenticatedRequest } from './identity.types.js';
+import { CurrentPrincipal, OperationId } from './identity-param.decorators.js';
+import type { AuthenticatedPrincipal } from './identity.types.js';
 
 interface UploadedMultipartFile {
   readonly originalname: string;
@@ -63,6 +71,47 @@ function decodeOriginalName(raw: string): string {
   return raw;
 }
 
+@Injectable()
+export class ConfiguredFileUploadInterceptor implements NestInterceptor {
+  private readonly maxFileSizeBytes: number;
+  private readonly delegate: NestInterceptor;
+
+  constructor(
+    @Inject(ConfigService)
+    configService: ConfigService<HttpConfiguration, true>,
+  ) {
+    this.maxFileSizeBytes = configService.get('storage', {
+      infer: true,
+    }).maxFileSizeBytes;
+    const DelegateClass = FileInterceptor('file', {
+      limits: { fileSize: this.maxFileSizeBytes },
+    });
+    this.delegate = new DelegateClass();
+  }
+
+  async intercept(
+    context: ExecutionContext,
+    next: CallHandler,
+  ): Promise<Observable<unknown>> {
+    try {
+      return await this.delegate.intercept(context, next);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) {
+        const maxMb = Math.max(
+          1,
+          Math.round(this.maxFileSizeBytes / (1024 * 1024)),
+        );
+        throw new AppError({
+          status: 413,
+          code: ERROR_CODES.FILE_TOO_LARGE,
+          message: `文件大小不能超过 ${maxMb} MB`,
+        });
+      }
+      throw error;
+    }
+  }
+}
+
 @ApiTags('files')
 @Controller('api/files')
 export class FilesController {
@@ -80,14 +129,7 @@ export class FilesController {
     },
   })
   @Post('upload')
-  @UseInterceptors(
-    FileInterceptor('file', {
-      limits: {
-        // Hard upper ceiling; FilesService enforces the configured STORAGE_MAX_FILE_SIZE_MB.
-        fileSize: 100 * 1024 * 1024,
-      },
-    }),
-  )
+  @UseInterceptors(ConfiguredFileUploadInterceptor)
   @ApiData(StoredFileDto, 201)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -103,7 +145,8 @@ export class FilesController {
   async upload(
     @UploadedFile() file: UploadedMultipartFile | undefined,
     @Body() body: unknown,
-    @Req() request: AuthenticatedRequest,
+    @OperationId() operationId: string | undefined,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
     if (!file) {
       throw new AppError({
@@ -120,13 +163,13 @@ export class FilesController {
 
     const uploaded = await this.fileAdmin.uploadFile(
       {
-        operationId: readOperationId(request.get('X-Operation-Id')),
+        operationId,
         originalName: decodeOriginalName(file.originalname || 'untitled'),
         mimeType: file.mimetype || 'application/octet-stream',
         buffer: file.buffer,
         category,
       },
-      request.principal!,
+      principal,
     );
     return { data: uploaded };
   }
@@ -150,14 +193,14 @@ export class FilesController {
   })
   @ApiQuery({ name: 'download', required: false, type: Boolean })
   async content(
-    @Param('id') id: string,
-    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('download') download: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ) {
     const { file, stream } = await this.fileAdmin.getStoredFileContent(
       id,
-      request.principal!,
+      principal,
     );
     const isDownload = parseBooleanFlag(download);
     const dispositionType = isDownload ? 'attachment' : 'inline';
@@ -183,7 +226,7 @@ export class FilesController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async list(
-    @Req() request: AuthenticatedRequest,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
     @Query('keyword') keyword?: string,
     @Query('category') category?: string,
     @Query('mimePrefix') mimePrefix?: string,
@@ -197,7 +240,7 @@ export class FilesController {
         mimePrefix: parseOptionalText(mimePrefix),
         ...parsePagination({ page, pageSize }),
       },
-      request.principal!,
+      principal,
     );
     return { data: result };
   }
@@ -209,8 +252,11 @@ export class FilesController {
     required: ['deleted'],
     properties: { deleted: { type: 'boolean' } },
   })
-  async remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    await this.fileAdmin.deleteStoredFile(id, request.principal!);
+  async remove(
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    await this.fileAdmin.deleteStoredFile(id, principal);
     return { data: { deleted: true } };
   }
 }
