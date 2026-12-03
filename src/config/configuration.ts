@@ -48,6 +48,7 @@ export interface HttpConfiguration {
     cookieSecure: boolean;
     shutdownTimeoutMs: number;
   }>;
+  readonly scheduler: Readonly<{ enabled: boolean; pollIntervalMs: number }>;
   readonly rateLimit: RateLimitConfiguration;
   readonly database: DatabaseConfiguration;
   readonly storage: StorageConfiguration;
@@ -202,7 +203,7 @@ export function readConfiguration(
   }
   const root = objectFields(
     yaml,
-    ['http', 'database', 'logging', 'storage', 'rateLimit'],
+    ['http', 'database', 'logging', 'storage', 'rateLimit', 'scheduler'],
     'YAML root',
   );
   const storage = objectFields(
@@ -230,6 +231,20 @@ export function readConfiguration(
     invalid('storage.driver');
   if (storage.localDir !== undefined)
     textField(storage.localDir, 'storage.localDir');
+  const schedulerFields = objectFields(
+    Object.hasOwn(root, 'scheduler') ? root.scheduler : {},
+    ['enabled', 'pollIntervalMs'],
+    'scheduler',
+  );
+  if (schedulerFields.enabled !== undefined)
+    booleanField(schedulerFields.enabled, 'scheduler.enabled');
+  if (schedulerFields.pollIntervalMs !== undefined)
+    integerField(
+      schedulerFields.pollIntervalMs,
+      'scheduler.pollIntervalMs',
+      5000,
+      300000,
+    );
   const rateLimits = objectFields(
     Object.hasOwn(root, 'rateLimit') ? root.rateLimit : {},
     ['enabled', 'windowMs', 'loginMax', 'uploadMax', 'writeMax'],
@@ -400,6 +415,18 @@ export function readConfiguration(
     1000,
     120000,
   );
+  const scheduler = Object.freeze({
+    enabled: booleanField(
+      env.SCHEDULER_ENABLED ?? schedulerFields.enabled ?? mode !== 'test',
+      'SCHEDULER_ENABLED',
+    ),
+    pollIntervalMs: integerField(
+      env.SCHEDULER_POLL_INTERVAL_MS ?? schedulerFields.pollIntervalMs ?? 30000,
+      'SCHEDULER_POLL_INTERVAL_MS',
+      5000,
+      300000,
+    ),
+  });
   const rateLimit = Object.freeze({
     enabled: booleanField(
       env.RATE_LIMIT_ENABLED ?? rateLimits.enabled ?? mode !== 'test',
@@ -447,6 +474,7 @@ export function readConfiguration(
       host: textField(env.HOST ?? http.host, 'HOST'),
       port: portField(env.PORT ?? http.port, 'PORT'),
     }),
+    scheduler,
     rateLimit,
     storage: storageConfiguration,
   });

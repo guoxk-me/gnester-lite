@@ -37,6 +37,8 @@ HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm st
 - **鉴权与个人安全**：`GET /api/auth/session`、`POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/auth/change-password`、`PATCH /api/auth/profile`、`GET /api/auth/sessions`、`DELETE /api/auth/sessions/:id`、`DELETE /api/auth/sessions/others`、`DELETE /api/auth/sessions`
 - 已登录用户解锁屏幕时，通过 `POST /api/auth/verify-password` 核验当前密码。验证成功会延长空闲期限，最晚至本次登录的绝对到期时间。验密与登录共用限流额度和账号的 15 分钟失败计数。成功登录、成功验密或管理员解锁会重置该计数。验密失败触及阈值时返回 `429 LOGIN_RETRY_LATER` 并撤销当前会话。此前已锁定的账号会直接收到 429。验密结果以 `auth.unlock_screen` 写入审计。
 - **系统管理（`@SuperAdminOnly()`）**：
+  - 定时任务通过 `GET /api/jobs` 列出，`PATCH /api/jobs/:id` 更新配置，`POST /api/jobs/:id/run` 手动触发，`GET /api/jobs/:id/runs` 查询历史。内置清理过期会话、幂等回执、旧审计日志和任务历史四项任务，审计清理默认关闭。PostgreSQL 会话级 advisory lock 防止同一任务并发执行。
+  - `SCHEDULER_ENABLED` 控制自动调度，`SCHEDULER_POLL_INTERVAL_MS` 默认 30000，接受 5000–300000 毫秒。已有外部 cron 时先关闭内置调度，移除重复计划后再启用。
   - 用户管理：`GET/POST /api/users`、`GET/PATCH/DELETE /api/users/:id`、`POST /api/users/:id/reset-password`
   - 角色管理：`GET /api/roles/permissions`、`GET/POST /api/roles`、`GET/PATCH/DELETE /api/roles/:id`
   - 在线会话：`GET /api/sessions`、`DELETE /api/sessions/:id`
@@ -81,6 +83,8 @@ pnpm run maintenance:cleanup --sessions-days=7 --writes-days=7 --audit-days=90
 默认清理已失效超过 7 天的会话、已创建超过 7 天的写入回执。审计默认保留，显式指定正数 `--audit-days` 才清理。输出 JSON 包含各表行数；`--dry-run` 仅计数。执行前运行数据库迁移，旧回执从迁移当天起计算保留期。回执过期后重新提交同一操作标识，会按新写入处理。
 
 ## 目录职责
+
+`src/modules/jobs/` 管理任务与历史。迁移 [1764850000000-CreateScheduledJobsTables.ts](src/database/migrations/1764850000000-CreateScheduledJobsTables.ts) 建立两张表并初始化四项内置任务。
 
 ```text
 config/default.yaml          单份非敏感配置内容

@@ -95,7 +95,7 @@ docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" gnester_rest
 
 将演练应用连接到恢复库，核对用户、审计、文件元数据和可下载附件。生产升级前保留可用备份，正式覆盖或切换生产库需单独确认。
 
-先预览保留策略影响，再将选定策略写入部署账号的 crontab。默认保留最近 7 天的过期会话和写入回执，`--audit-days=0` 保留审计日志。
+内置调度默认开启，每 30 秒检查到期任务（`SCHEDULER_POLL_INTERVAL_MS` 范围 5000–300000）。超管可在“系统管理 → 定时任务”配置五段 UTC Cron、手动执行和查看历史。升级前执行迁移。已使用宿主机 cron 的部署先设置 `SCHEDULER_ENABLED=false`，撤下重复计划后再启用内置调度。保留 CLI 供手工维护；以下 crontab 示例用于继续采用外部调度的部署。默认保留最近 7 天的过期会话和写入回执，`--audit-days=0` 保留审计日志。
 
 ```sh
 docker compose exec -T backend node dist/commands/maintenance-cleanup.js --dry-run --sessions-days=7 --writes-days=7 --audit-days=0

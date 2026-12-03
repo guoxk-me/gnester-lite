@@ -35,8 +35,12 @@ import { RolesController } from './roles.controller.js';
 import { AdminSessionsController } from './sessions.controller.js';
 import { UsersController } from './users.controller.js';
 
+import { JobsModule } from '../jobs/jobs.module.js';
+import { JobsController } from './jobs.controller.js';
+import { JobsAdminService } from './jobs-admin.service.js';
 @Module({
   imports: [
+    JobsModule,
     AccessModule,
     AuditModule,
     DepartmentsModule,
@@ -48,6 +52,7 @@ import { UsersController } from './users.controller.js';
     SessionsModule,
   ],
   controllers: [
+    JobsController,
     AuthController,
     SettingsController,
     DashboardController,
@@ -63,6 +68,7 @@ import { UsersController } from './users.controller.js';
     NotificationsController,
   ],
   providers: [
+    JobsAdminService,
     NotificationStreamService,
     DataScopeService,
     AuthSessionService,

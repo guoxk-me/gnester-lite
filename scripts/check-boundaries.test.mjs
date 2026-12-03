@@ -37,6 +37,16 @@ test('allows identity to use a declared leaf service', () => {
     [],
   );
 });
+test('allows the jobs service as the identity scheduler entry', () => {
+  assert.deepEqual(
+    inspect({
+      'src/modules/identity/jobs-admin.service.ts':
+        "import '../jobs/jobs.service.js';",
+      'src/modules/jobs/jobs.service.ts': 'export {};',
+    }),
+    [],
+  );
+});
 for (const statement of [
   "import type { User } from '../users/user.entity.js';",
   "export { User } from '../users/user.entity.js';",

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const moduleNames = [
+  'jobs',
   'identity',
   'settings',
   'users',
@@ -24,6 +25,8 @@ const publicFiles = new Set(
 );
 // AI modified: entity registration exceptions must name reviewed files, not entire directories.
 const registeredEntities = new Set([
+  'src/modules/jobs/scheduled-job.entity.ts',
+  'src/modules/jobs/scheduled-job-run.entity.ts',
   'src/modules/settings/system-setting.entity.ts',
   'src/modules/access/role.entity.ts',
   'src/modules/users/user.entity.ts',
@@ -213,6 +216,7 @@ export function checkBoundaries(root, entityFiles = registeredEntities) {
               !(
                 sourceModule === 'identity' &&
                 [
+                  'jobs',
                   'settings',
                   'users',
                   'sessions',

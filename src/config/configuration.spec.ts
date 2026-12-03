@@ -20,6 +20,19 @@ function read(variables: Record<string, string | undefined> = {}) {
     variables: { NODE_ENV: 'test', DATABASE_PASSWORD: secret, ...variables },
   });
 }
+it('uses strict scheduler configuration and keeps test polling opt-in', () => {
+  expect(read().scheduler).toEqual({ enabled: false, pollIntervalMs: 30000 });
+  expect(
+    read({ SCHEDULER_ENABLED: 'true', SCHEDULER_POLL_INTERVAL_MS: '5000' })
+      .scheduler.enabled,
+  ).toBe(true);
+  for (const variables of [
+    { SCHEDULER_ENABLED: '' },
+    { SCHEDULER_POLL_INTERVAL_MS: '4999' },
+    { SCHEDULER_POLL_INTERVAL_MS: '300001' },
+  ])
+    expect(() => read(variables)).toThrow();
+});
 describe('Configuration sources and validation', () => {
   it('applies process > local env > YAML without mutating process.env', () => {
     writeFileSync(

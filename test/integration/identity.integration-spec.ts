@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
+import type { HttpConfiguration } from '../../src/config/configuration.js';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -8,6 +9,8 @@ import { DataSource } from 'typeorm';
 import { registerImportBodyLimit } from '../../src/common/import-body-limit.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
+import { JobsService } from '../../src/modules/jobs/jobs.service.js';
+import { CreateScheduledJobsTables1764850000000 } from '../../src/database/migrations/1764850000000-CreateScheduledJobsTables.js';
 import { AddReceiptCreationTime1764800000000 } from '../../src/database/migrations/1764800000000-AddReceiptCreationTime.js';
 import { cleanExpiredRecords } from '../../src/database/maintenance.js';
 import { InitIdentitySchema1764250000000 } from '../../src/database/migrations/1764250000000-InitIdentitySchema.js';
@@ -67,9 +70,19 @@ beforeAll(async () => {
       CreateSystemSettingsTable1764700000000,
       AddRoleDataScope1764750000000,
       AddReceiptCreationTime1764800000000,
+      CreateScheduledJobsTables1764850000000,
     ],
   });
   await migrationConnection.initialize();
+  await migrationConnection.runMigrations();
+  await migrationConnection.undoLastMigration();
+  expect(
+    (
+      await migrationConnection.query<{ name: string | null }[]>(
+        "SELECT to_regclass('scheduled_jobs')::text AS name",
+      )
+    )[0]?.name,
+  ).toBeNull();
   await migrationConnection.runMigrations();
   await migrationConnection.destroy();
 
@@ -175,6 +188,137 @@ describe('Identity real-PostgreSQL integration', () => {
       Host: '127.0.0.1:3000',
       Origin: 'http://127.0.0.1:3000',
     };
+    const jobList = await request(http)
+      .get('/api/jobs')
+      .set(adminHeaders)
+      .expect(200);
+    expect(jobList.body.data).toHaveLength(4);
+    const jobsDatabase = application!.get(DataSource);
+    const worker = application!.get(JobsService);
+    const builtins = await worker.listJobs();
+    const job = builtins.find((j) => j.code === 'cleanup_completed_writes')!;
+    const jobPath = '/api/jobs/' + job.id;
+    expect(
+      builtins.find((j) => j.code === 'cleanup_old_audit_logs')!.enabled,
+    ).toBe(false);
+    for (const path of ['/api/jobs', jobPath + '/runs'])
+      await request(http).get(path).expect(401);
+    await request(http).patch(jobPath).send({ enabled: false }).expect(401);
+    await request(http)
+      .post(jobPath + '/run')
+      .expect(401);
+    await request(http)
+      .patch(jobPath)
+      .set(adminHeaders)
+      .set('X-Auth-Context', 'different')
+      .send({ enabled: false })
+      .expect(409);
+    await request(http)
+      .post(jobPath + '/run')
+      .set(adminHeaders)
+      .set('X-Auth-Context', 'different')
+      .expect(409);
+    expect(
+      (
+        await request(http)
+          .patch(jobPath)
+          .set(adminHeaders)
+          .send({ cronExpression: 'bad' })
+          .expect(400)
+      ).body.code,
+    ).toBe('INVALID_CRON_EXPRESSION');
+    const saved = await request(http)
+      .patch(jobPath)
+      .set(adminHeaders)
+      .send({ enabled: true, cronExpression: '*/15 * * * *', timeoutMs: 1000 })
+      .expect(200);
+    const originalNext = saved.body.data.nextRunAt;
+    const connection = jobsDatabase.createQueryRunner();
+    await connection.connect();
+    try {
+      await connection.query('SELECT pg_advisory_lock(176485,hashtext($1))', [
+        job.id,
+      ]);
+      expect(
+        (
+          await request(http)
+            .post(jobPath + '/run')
+            .set(adminHeaders)
+            .expect(409)
+        ).body.code,
+      ).toBe('JOB_ALREADY_RUNNING');
+      await connection.query('SELECT pg_advisory_unlock(176485,hashtext($1))', [
+        job.id,
+      ]);
+      await connection.startTransaction();
+      await connection.query(
+        'LOCK TABLE completed_writes IN ACCESS EXCLUSIVE MODE',
+      );
+      const timedOut = await request(http)
+        .post(jobPath + '/run')
+        .set(adminHeaders)
+        .expect(201);
+      expect(timedOut.body.data.errorMessage).toBe('TIMEOUT');
+    } finally {
+      if (connection.isTransactionActive)
+        await connection.rollbackTransaction();
+      await connection.release();
+    }
+    const insertReceipt = (age: number) =>
+      jobsDatabase.query(
+        "INSERT INTO completed_writes(account_id,operation,operation_id,fingerprint,resource_id,created_at) VALUES(gen_random_uuid(),'job-test',gen_random_uuid(),'test',gen_random_uuid(),now()-make_interval(days=>$1))",
+        [age],
+      );
+    await insertReceipt(8);
+    await insertReceipt(6);
+    const cleaned = await request(http)
+      .post(jobPath + '/run')
+      .set(adminHeaders)
+      .expect(201);
+    expect(cleaned.body.data.resultJson.removed).toBe(1);
+    expect(
+      (await worker.listJobs())
+        .find((j) => j.id === job.id)!
+        .nextRunAt!.toISOString(),
+    ).toBe(originalNext);
+    expect(
+      (
+        await request(http)
+          .get(jobPath + '/runs?status=success&triggerType=manual')
+          .set(adminHeaders)
+          .expect(200)
+      ).body.data.records[0].id,
+    ).toBe(cleaned.body.data.id);
+    expect(
+      await jobsDatabase.query(
+        "SELECT action FROM audit_logs WHERE target_id=$1 AND action IN ('admin.job_updated','admin.job_triggered') GROUP BY action",
+        [job.id],
+      ),
+    ).toHaveLength(2);
+    const due = new Date(Date.now() - 60000);
+    await jobsDatabase.query(
+      'UPDATE scheduled_jobs SET next_run_at=$1 WHERE id=$2',
+      [due, job.id],
+    );
+    await jobsDatabase.query(
+      "INSERT INTO scheduled_job_runs(job_id,job_code,trigger_type,status,started_at) VALUES($1,$2,'schedule','running',now())",
+      [job.id, job.code],
+    );
+    const rivals = await Promise.all([
+      worker.execute(job.id, due),
+      worker.execute(job.id, due),
+    ]);
+    expect(rivals.filter(Boolean)).toHaveLength(1);
+    expect(await worker.execute(job.id, due)).toBeNull();
+    expect(
+      await jobsDatabase.query(
+        "SELECT id FROM scheduled_job_runs WHERE job_id=$1 AND error_message='INTERRUPTED'",
+        [job.id],
+      ),
+    ).toHaveLength(1);
+    await jobsDatabase.query(
+      "DELETE FROM completed_writes WHERE operation='job-test'",
+    );
     // AI modified: the old idle deadline is close enough to matter; absolute expiry always wins.
     const oldIdleDeadline = Date.now() + 20_000;
     const absoluteDeadline = Date.now() + 300_000;
@@ -610,6 +754,20 @@ describe('Identity real-PostgreSQL integration', () => {
       Cookie: memberCookie2,
       'X-Auth-Context': memberCtx2,
     };
+    await request(http).get('/api/jobs').set(memberHeaders).expect(403);
+    await request(http)
+      .get(jobPath + '/runs')
+      .set(memberHeaders)
+      .expect(403);
+    await request(http)
+      .patch(jobPath)
+      .set(memberHeaders)
+      .send({ enabled: false })
+      .expect(403);
+    await request(http)
+      .post(jobPath + '/run')
+      .set(memberHeaders)
+      .expect(403);
     await request(http)
       .get('/api/system/monitor')
       .set(memberHeaders)
@@ -1878,6 +2036,126 @@ describe('Identity real-PostgreSQL integration', () => {
       await frames.cancel();
     }
   }, 60000);
+});
+
+it('releases interrupted workers and settles a due slot across two enabled pollers', async () => {
+  const db = application!.get(DataSource),
+    worker = application!.get(JobsService);
+  const job = (await worker.listJobs()).find(
+    (j) => j.code === 'cleanup_completed_writes',
+  )!;
+  await db.query(
+    "UPDATE scheduled_jobs SET timeout_ms=30000,enabled=true,cron_expression='0 3 * * *',next_run_at=now()-interval '1 minute' WHERE id=$1",
+    [job.id],
+  );
+  const blocker = db.createQueryRunner();
+  await blocker.connect();
+  await blocker.startTransaction();
+  try {
+    await blocker.query('LOCK TABLE completed_writes IN ACCESS EXCLUSIVE MODE');
+    // End only the fixture worker blocked on this table in the disposable database.
+    const interrupted = worker.execute(job.id, null).then(
+      () => false,
+      () => true,
+    );
+    let pid: number | undefined;
+    await vi.waitFor(
+      async () => {
+        const rows = await db.query<{ pid: number }[]>(
+          "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'WITH expired AS (%completed_writes%'",
+        );
+        pid = rows[0]?.pid;
+        expect(pid).toBeDefined();
+      },
+      { timeout: 4000 },
+    );
+    await db.query('SELECT pg_terminate_backend($1)', [pid]);
+    expect(await interrupted).toBe(true);
+  } finally {
+    await blocker.rollbackTransaction();
+    await blocker.release();
+  }
+  const before = await db.query<{ count: number }[]>(
+    "SELECT count(*)::int AS count FROM scheduled_job_runs WHERE job_id=$1 AND trigger_type='schedule'",
+    [job.id],
+  );
+  const policy: HttpConfiguration = {
+    ...configuration,
+    scheduler: { enabled: true, pollIntervalMs: 5000 },
+  };
+  const replicas: NestExpressApplication<Server>[] = [];
+  const loggers: LoggingRuntime[] = [];
+  try {
+    for (let i = 0; i < 2; i++) {
+      const logger = new LoggingRuntime(policy);
+      loggers.push(logger);
+      await logger.ready();
+      const graph = await Test.createTestingModule({
+        imports: [AppModule.register(policy, logger)],
+      }).compile();
+      const replica =
+        graph.createNestApplication<NestExpressApplication<Server>>();
+      replicas.push(replica);
+      await replica.init();
+    }
+    await vi.waitFor(
+      async () => {
+        const [latest] = await db.query<
+          { last_status: string; next_run_at: Date }[]
+        >('SELECT last_status,next_run_at FROM scheduled_jobs WHERE id=$1', [
+          job.id,
+        ]);
+        expect(latest!.last_status).toBe('success');
+        expect(latest!.next_run_at.getTime()).toBeGreaterThan(Date.now());
+      },
+      { timeout: 9000, interval: 100 },
+    );
+  } finally {
+    await Promise.all(replicas.map((replica) => replica.close()));
+    await Promise.all(loggers.map((logger) => logger.close()));
+  }
+  const [{ count }] = await db.query<[{ count: number }]>(
+    "SELECT count(*)::int AS count FROM scheduled_job_runs WHERE job_id=$1 AND trigger_type='schedule'",
+    [job.id],
+  );
+  expect(count).toBe(before[0]!.count + 1);
+  const orphans = await db.query<{ status: string; error_message: string }[]>(
+    "SELECT status,error_message FROM scheduled_job_runs WHERE job_id=$1 AND trigger_type='manual' ORDER BY started_at DESC LIMIT 1",
+    [job.id],
+  );
+  expect(orphans[0]).toEqual({
+    status: 'failure',
+    error_message: 'INTERRUPTED',
+  });
+}, 20000);
+it('removes only finished job runs older than the history retention period', async () => {
+  const database = application!.get(DataSource);
+  const jobs = application!.get(JobsService);
+  const catalog = await jobs.listJobs();
+  const history = catalog.find((job) => job.code === 'cleanup_job_runs')!;
+  const source = catalog.find(
+    (job) => job.code === 'cleanup_expired_sessions',
+  )!;
+  const expired = randomUUID(),
+    recent = randomUUID(),
+    active = randomUUID();
+  await database.query(
+    `INSERT INTO scheduled_job_runs
+    (id,job_id,job_code,trigger_type,status,started_at,finished_at) VALUES
+    ($1,$4,$5,'schedule','success',now()-interval '32 days',now()-interval '31 days'),
+    ($2,$4,$5,'manual','failure',now()-interval '32 days',now()-interval '29 days'),
+    ($3,$4,$5,'manual','running',now()-interval '32 days',NULL)`,
+    [expired, recent, active, source.id, source.code],
+  );
+  const run = await jobs.execute(history.id, null);
+  expect(run?.resultJson).toEqual({ removed: 1 });
+  const remaining = await database.query<{ id: string }[]>(
+    'SELECT id FROM scheduled_job_runs WHERE id=ANY($1::uuid[])',
+    [[expired, recent, active]],
+  );
+  expect(remaining.map((row) => row.id).sort()).toEqual(
+    [recent, active].sort(),
+  );
 });
 
 it('keeps recent receipts and audits and can preview and retry cleanup', async () => {

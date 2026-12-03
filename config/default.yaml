@@ -11,6 +11,8 @@ database:
 # Omitted fields use development debug/pretty and production info/json.
 logging: {}
 # Omit cookieSecure and rateLimit.enabled to use the runtime mode defaults.
+scheduler:
+  pollIntervalMs: 30000
 rateLimit:
   windowMs: 60000
   loginMax: 20

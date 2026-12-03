@@ -1,6 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import type { DataSourceOptions } from 'typeorm';
 import type { DatabaseConfiguration } from '../config/configuration.js';
+import { ScheduledJobEntity } from '../modules/jobs/scheduled-job.entity.js';
+import { ScheduledJobRunEntity } from '../modules/jobs/scheduled-job-run.entity.js';
 import { CompletedWrite } from '../common/completed-write.entity.js';
 import { RoleEntity } from '../modules/access/role.entity.js';
 import { AuditLogEntity } from '../modules/audit/audit-log.entity.js';
@@ -27,6 +29,8 @@ export function configureDatabase(
     database: database.name,
     ssl: database.ssl,
     entities: [
+      ScheduledJobEntity,
+      ScheduledJobRunEntity,
       CompletedWrite,
       RoleEntity,
       SystemSettingEntity,
