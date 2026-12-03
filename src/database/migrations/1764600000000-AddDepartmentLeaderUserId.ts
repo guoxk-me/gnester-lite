@@ -1,8 +1,6 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddDepartmentLeaderUserId1764600000000
-  implements MigrationInterface
-{
+export class AddDepartmentLeaderUserId1764600000000 implements MigrationInterface {
   name = 'AddDepartmentLeaderUserId1764600000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {

@@ -1,8 +1,6 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateNotificationsTables1764400000000
-  implements MigrationInterface
-{
+export class CreateNotificationsTables1764400000000 implements MigrationInterface {
   name = 'CreateNotificationsTables1764400000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {

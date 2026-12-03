@@ -22,8 +22,7 @@ export class ScheduledJobRunEntity {
   jobId!: string;
   @Column({ type: 'text', name: 'job_code' }) jobCode!: JobCode;
   @Column({ type: 'text', name: 'trigger_type' }) triggerType!:
-    | 'schedule'
-    | 'manual';
+    'schedule' | 'manual';
   @Column({ type: 'uuid', name: 'triggered_by_user_id', nullable: true })
   triggeredByUserId!: string | null;
   @Column({ type: 'text', name: 'triggered_by_username', nullable: true })

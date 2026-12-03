@@ -27,8 +27,7 @@ export class ScheduledJobEntity {
   @Column({ type: 'integer', name: 'last_duration_ms', nullable: true })
   lastDurationMs!: number | null;
   @Column({ type: 'text', name: 'last_summary', nullable: true }) lastSummary!:
-    | string
-    | null;
+    string | null;
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt!: Date;
   @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })

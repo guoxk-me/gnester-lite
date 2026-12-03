@@ -28,8 +28,7 @@ interface NotificationPreview {
   readonly category: string;
 }
 type InboxUpdate =
-  | { kind: 'unread'; latest?: NotificationPreview }
-  | { kind: 'heartbeat' };
+  { kind: 'unread'; latest?: NotificationPreview } | { kind: 'heartbeat' };
 
 @Injectable()
 export class NotificationStreamService implements BeforeApplicationShutdown {

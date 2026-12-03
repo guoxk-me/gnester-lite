@@ -1,7 +1,5 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
-export class CreateScheduledJobsTables1764850000000
-  implements MigrationInterface
-{
+export class CreateScheduledJobsTables1764850000000 implements MigrationInterface {
   async up(runner: QueryRunner) {
     await runner.query(`CREATE TABLE scheduled_jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 code text NOT NULL UNIQUE,

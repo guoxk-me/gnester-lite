@@ -7,8 +7,7 @@ export class SystemSettingEntity {
   @Column({ type: 'boolean', name: 'is_public', default: false })
   isPublic!: boolean;
   @Column({ type: 'uuid', name: 'updated_by', nullable: true }) updatedBy!:
-    | string
-    | null;
+    string | null;
   @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
   updatedAt!: Date;
 }

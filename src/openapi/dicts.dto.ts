@@ -52,12 +52,7 @@ export class DictOptionDto {
     ],
   })
   color!:
-    | 'default'
-    | 'secondary'
-    | 'outline'
-    | 'destructive'
-    | 'success'
-    | 'warning';
+    'default' | 'secondary' | 'outline' | 'destructive' | 'success' | 'warning';
   @ApiProperty({ type: Number })
   sortOrder!: number;
   @ApiProperty({ type: String })
@@ -93,12 +88,7 @@ export class WriteDictItemDto {
     ],
   })
   color?:
-    | 'default'
-    | 'secondary'
-    | 'outline'
-    | 'destructive'
-    | 'success'
-    | 'warning';
+    'default' | 'secondary' | 'outline' | 'destructive' | 'success' | 'warning';
   @ApiPropertyOptional({ type: Number })
   sortOrder?: number;
   @ApiPropertyOptional({ type: String })

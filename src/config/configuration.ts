@@ -7,13 +7,7 @@ import { parseDocument, visit } from 'yaml';
 export type RuntimeMode = 'development' | 'production' | 'test';
 export interface LoggingConfiguration {
   readonly level:
-    | 'trace'
-    | 'debug'
-    | 'info'
-    | 'warn'
-    | 'error'
-    | 'fatal'
-    | 'silent';
+    'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'silent';
   readonly format: 'json' | 'pretty';
 }
 export interface DatabaseConfiguration {

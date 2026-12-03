@@ -30,11 +30,9 @@ export class ScheduledJobRunDto {
   @ApiProperty({ type: String }) jobCode!: string;
   @ApiProperty({ type: String }) triggerType!: string;
   @ApiProperty({ type: String, nullable: true }) triggeredByUserId!:
-    | string
-    | null;
+    string | null;
   @ApiProperty({ type: String, nullable: true }) triggeredByUsername!:
-    | string
-    | null;
+    string | null;
   @ApiProperty({ type: String }) status!: string;
   @ApiProperty({ type: String, format: 'date-time' }) startedAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' })

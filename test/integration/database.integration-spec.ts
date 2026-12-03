@@ -248,9 +248,10 @@ describe('PostgreSQL foundation', () => {
     expect(migrationSql).toContain('CREATE TABLE "migration_probe"');
     expect(migrationSql).toMatch(/timestamp with time zone/i);
     await executeMigration('migration:run', '-d', fixtureSource);
-    await testConnection.query('INSERT INTO migration_probe (id) VALUES ($1)', [
-      1,
-    ]);
+    await testConnection.query(
+      'INSERT INTO migration_probe (id) VALUES ($1)',
+      [1],
+    );
     const probes = await testConnection.query<
       { id: number; created_at: Date }[]
     >('SELECT id, created_at FROM migration_probe');

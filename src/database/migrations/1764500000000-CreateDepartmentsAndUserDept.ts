@@ -1,8 +1,6 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateDepartmentsAndUserDept1764500000000
-  implements MigrationInterface
-{
+export class CreateDepartmentsAndUserDept1764500000000 implements MigrationInterface {
   name = 'CreateDepartmentsAndUserDept1764500000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {

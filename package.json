@@ -5,10 +5,10 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@12.11.2",
+  "packageManager": "pnpm@12.25.1",
   "engines": {
-    "node": ">=24.21.0 <25",
-    "pnpm": "12.11.2"
+    "node": ">=24.22.0 <25",
+    "pnpm": "12.25.1"
   },
   "scripts": {
     "build": "nest build",
@@ -59,7 +59,8 @@
     "rxjs": "catalog:",
     "tslib": "catalog:",
     "typeorm": "catalog:",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@nestjs/cli": "catalog:",
@@ -75,6 +76,7 @@
     "source-map-support": "catalog:",
     "supertest": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:",
     "husky": "catalog:",
     "oxlint-tsgolint": "catalog:"
