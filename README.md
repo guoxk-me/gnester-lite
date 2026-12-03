@@ -1,5 +1,7 @@
 # Gnester Lite
 
+中文 | [English](README.en.md)
+
 基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 [Gvueter Lite](https://github.com/guoxk-me/gvueter-lite) 前端组成完整的 Admin 全栈模板。
 
 技术栈：NestJS 12、原生 ESM、Express、TypeORM、PostgreSQL 18、严格 TypeScript、Vitest、Oxlint、Prettier。已内置完整的 Cookie 会话鉴权、同源 CSRF、`X-Auth-Context` 一致性校验、首次强制改密、RBAC 用户/角色管理、个人/全局在线会话管理及操作审计日志。
@@ -19,7 +21,7 @@ flowchart LR
 
 ## 本地运行
 
-使用 Node 24.21.0–24.x、pnpm 12.11.2 和 Docker。
+使用 Node 24.22.0–24.x、pnpm 12.25.1 和 Docker。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -169,6 +171,8 @@ config/common 不依赖业务或数据库装配；logging/health 不读取业务
 5. 普通单元测试就近；真实事务、迁移、跨模块和 HTTP 验收放集中测试目录。执行快速检查及阶段要求的完整验收。
 
 边界检查使用已有 TypeScript 解析器，覆盖直接／类型／动态导入、直接及先导入后导出的再导出、别名和路径变体、循环依赖；拒绝运行源码中的计算式动态导入。它负责文件依赖，不能证明运行时事务和授权正确，后续业务仍需行为测试。
+
+前端仓库的 `gen:module` 支持 `--with-backend --with-data-scope`，可生成带创建者及部门归属的实体、迁移和控制器。列表与总数按可见创建者过滤，读写范围外的记录返回 `404 RECORD_NOT_FOUND`。双仓改动先推后端，后端 CI 通过后再推前端并检查 paired 工作流。
 
 ## 数据库迁移
 
