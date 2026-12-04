@@ -34,7 +34,7 @@
     "migration:show": "pnpm build && typeorm migration:show -d dist/database/data-source.js",
     "admin:init": "pnpm build && node dist/commands/admin-init.js",
     "admin:recover": "pnpm build && node dist/commands/admin-recover.js",
-    "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:boundaries && pnpm test && pnpm test:e2e && pnpm build",
+    "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:boundaries && pnpm test && pnpm test:e2e && pnpm build && node --test scripts/check-commit-msg.test.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs && node --test scripts/check-boundaries.test.mjs",
     "verify:all": "pnpm verify && pnpm test:integration",
     "openapi:export": "pnpm build && node dist/commands/openapi-export.js",
@@ -80,5 +80,25 @@
     "vitest": "catalog:",
     "husky": "catalog:",
     "oxlint-tsgolint": "catalog:"
-  }
+  },
+  "homepage": "https://gvueter-lite-mock.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guoxk-me/gnester-lite.git"
+  },
+  "bugs": {
+    "url": "https://github.com/guoxk-me/gnester-lite/issues"
+  },
+  "keywords": [
+    "nestjs",
+    "typescript",
+    "typeorm",
+    "postgresql",
+    "rbac",
+    "casl",
+    "openapi",
+    "admin-api",
+    "csrf",
+    "cookie-auth"
+  ]
 }

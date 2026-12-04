@@ -1,9 +1,10 @@
 # Changelog
 
-## [1.0.0] — 2026-12-02
+## [1.0.0] — 2026-12-04
 
 ### Added
 
+- Tagged releases publish the OpenAPI snapshot and a container image built from the production Dockerfile.
 - Four built-in scheduled maintenance jobs with UTC cron, PostgreSQL advisory locks, audited manual triggers and execution history.
 - NestJS API backed by PostgreSQL and TypeORM migrations, validated configuration, structured logs, graceful shutdown and health endpoints.
 - Cookie sessions with idle expiry, password changes, administrator recovery, role permissions, department-level data scope, login protection and audit logging.

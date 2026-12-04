@@ -1,6 +1,16 @@
-# Gnester Lite
+<div align="center">
 
-[中文](README.md) | English
+<h1>Gnester Lite</h1>
+
+A NestJS reference API for sessions, data permissions and audit logging.
+
+[中文](README.md) · [English](README.en.md)
+
+![CI](https://github.com/guoxk-me/gnester-lite/actions/workflows/ci.yml/badge.svg) ![MIT](https://img.shields.io/badge/license-MIT-2563eb) ![Node 24](https://img.shields.io/badge/Node-24-417e38) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6) ![NestJS-12](https://img.shields.io/badge/NestJS-12-475569) ![PostgreSQL-18](https://img.shields.io/badge/PostgreSQL-18-475569) ![Live_demo-MSW](https://img.shields.io/badge/Live_demo-MSW-475569)
+
+[Live demo](https://gvueter-lite-mock.vercel.app) · [Use template](https://github.com/guoxk-me/gnester-lite/generate) · [Gvueter Lite](https://github.com/guoxk-me/gvueter-lite) · [OpenAPI](openapi.json) · [Deployment](docs/deployment.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+</div>
 
 Gnester Lite is the NestJS backend for Gvueter Lite. It uses native ESM, Express, TypeORM, PostgreSQL 18 and strict TypeScript. The API provides cookie sessions, same-origin CSRF checks, role permissions, data scope and audit logs. The public frontend demo runs with mock data. Sign in with `admin` / `123456`. [Frontend](https://github.com/guoxk-me/gvueter-lite) · [Live mock demo](https://gvueter-lite-mock.vercel.app/)
 
@@ -126,3 +136,7 @@ pnpm run openapi:check
 `verify` runs type checking, lint, formatting, module boundaries, unit tests, HTTP tests and the build. `verify:all` adds PostgreSQL integration, migration and ESM startup/shutdown checks, including startup from a production-only install. Install dependencies first so the pnpm store is available for the offline install. Integration uses random isolated local databases and cleans them up. Supply `TEST_DATABASE_PORT`, `TEST_DATABASE_USERNAME` and `TEST_DATABASE_PASSWORD` for a different local test account with database creation privileges. Husky runs static checks before commits.
 
 For coordinated changes, push `gnester-lite/master`, wait for backend CI, then push `gvueter-lite/main`. The frontend `paired` job checks out the backend default branch, generates modules, validates contracts and runs browser smoke tests against PostgreSQL. [Backend CI](.github/workflows/ci.yml) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+
+## Contributing and security
+
+[Contribution guide](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Private vulnerability reporting](SECURITY.md) · [License](LICENSE)

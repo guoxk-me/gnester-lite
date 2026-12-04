@@ -1,6 +1,16 @@
-# Gnester Lite
+<div align="center">
 
-中文 | [English](README.en.md)
+<h1>Gnester Lite</h1>
+
+带有会话、数据权限和审计日志的 NestJS 参考后端。
+
+[中文](README.md) · [English](README.en.md)
+
+![CI](https://github.com/guoxk-me/gnester-lite/actions/workflows/ci.yml/badge.svg) ![MIT](https://img.shields.io/badge/license-MIT-2563eb) ![Node 24](https://img.shields.io/badge/Node-24-417e38) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6) ![NestJS-12](https://img.shields.io/badge/NestJS-12-475569) ![PostgreSQL-18](https://img.shields.io/badge/PostgreSQL-18-475569) ![Live_demo-MSW](https://img.shields.io/badge/Live_demo-MSW-475569)
+
+[在线演示](https://gvueter-lite-mock.vercel.app) · [使用模板](https://github.com/guoxk-me/gnester-lite/generate) · [Gvueter Lite](https://github.com/guoxk-me/gvueter-lite) · [OpenAPI](openapi.json) · [生产部署](docs/deployment.md) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全上报](SECURITY.md)
+
+</div>
 
 基于 [Nest 官方 TypeScript Starter](https://github.com/nestjs/typescript-starter) 的最小参考后端，配合独立的 [Gvueter Lite](https://github.com/guoxk-me/gvueter-lite) 前端组成完整的 Admin 全栈模板。
 
@@ -261,3 +271,7 @@ pnpm verify:all   # 上述全部 + 真实隔离数据库、迁移和 ESM 启停
 `pnpm run openapi:export` 在离线模式重新生成快照。CI 通过 `pnpm run openapi:check` 比对快照，运行时无需连接数据库。要输出到其他位置，可在构建后执行 `node dist/commands/openapi-export.js --out <path>`。
 
 开发检出执行 `pnpm install` 后，Husky 会在提交前运行静态检查。紧急情况下可使用 `git commit --no-verify` 跳过本次检查。
+
+## 参与贡献与安全上报
+
+[贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [私密安全上报](SECURITY.md) · [开源协议](LICENSE)

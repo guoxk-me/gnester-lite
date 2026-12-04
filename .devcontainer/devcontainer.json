@@ -1,0 +1,14 @@
+{
+  "name": "gnester-lite",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-bookworm",
+  "postCreateCommand": "sudo corepack enable && corepack install && pnpm install --frozen-lockfile",
+  "forwardPorts": [3000, 15432],
+  "customizations": {
+    "vscode": {
+      "extensions": ["esbenp.prettier-vscode", "oxc.oxc-vscode"]
+    }
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  }
+}
