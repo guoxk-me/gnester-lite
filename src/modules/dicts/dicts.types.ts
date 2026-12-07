@@ -88,11 +88,6 @@ export interface CreateDictItemInput {
   readonly description: string;
 }
 
-export interface UpdateDictItemInput {
-  readonly label: string;
-  readonly value: string;
-  readonly sortOrder: number;
-  readonly color: DictColor;
-  readonly enabled: boolean;
-  readonly description: string;
-}
+export type UpdateDictItemInput =
+  | Omit<CreateDictItemInput, 'dictTypeId'>
+  | Pick<CreateDictItemInput, 'sortOrder'>;

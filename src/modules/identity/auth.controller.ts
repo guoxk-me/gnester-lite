@@ -34,6 +34,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Inject,
   Param,
@@ -60,6 +61,14 @@ import {
 } from '../../common/tokens.js';
 import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
 import type { HttpConfiguration } from '../../config/configuration.js';
+import { AccountSecurityService } from './account-security.service.js';
+import {
+  FactorStatusDto,
+  AuthenticatorChangeDto,
+  FactorResultDto,
+  RecoveryCodeRequestDto,
+  RecoverAccountDto,
+} from '../../openapi/sessions.dto.js';
 import { AuthSessionService } from './auth-session.service.js';
 import { CurrentPrincipal } from './identity-param.decorators.js';
 import type {
@@ -71,6 +80,8 @@ import type {
 @Controller('api/auth')
 export class AuthController {
   constructor(
+    @Inject(AccountSecurityService)
+    private readonly accountSecurity: AccountSecurityService,
     @Inject(AuthSessionService) private readonly auth: AuthSessionService,
     @Inject(ConfigService)
     private readonly config: ConfigService<HttpConfiguration, true>,
@@ -147,6 +158,7 @@ export class AuthController {
       username,
       password,
       remember,
+      otpCode: typeof input.otpCode === 'string' ? input.otpCode : undefined,
       userAgent,
       ipAddress,
     });
@@ -158,6 +170,90 @@ export class AuthController {
       }),
     );
     return { data: payload };
+  }
+
+  @Header('Cache-Control', 'private, no-store')
+  @Get('factors')
+  @SkipSessionActivity()
+  @ApiData(FactorStatusDto)
+  async factors(@CurrentPrincipal() principal: AuthenticatedPrincipal) {
+    return { data: await this.accountSecurity.status(principal.user.id) };
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Post('authenticator')
+  @HttpCode(200)
+  @ApiBody({ type: AuthenticatorChangeDto })
+  @ApiData(FactorResultDto)
+  async authenticator(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    const input = asRecord(body);
+    if (
+      typeof input.password !== 'string' ||
+      typeof input.otpCode !== 'string' ||
+      (input.action !== 'enable' && input.action !== 'disable') ||
+      (input.action === 'enable' && typeof input.secret !== 'string')
+    )
+      throw new AppError({
+        status: 400,
+        code: ERROR_CODES.VALIDATION_FAILED,
+        message: '请输入有效的认证器设置',
+      });
+    return {
+      data: await this.accountSecurity.change(
+        principal,
+        input.password,
+        input.otpCode,
+        input.action === 'disable'
+          ? { kind: 'disable' }
+          : { kind: 'enable', secret: String(input.secret) },
+      ),
+    };
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Post('recovery-code')
+  @HttpCode(200)
+  @ApiBody({ type: RecoveryCodeRequestDto })
+  @ApiData(FactorResultDto)
+  async recoveryCode(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+  ) {
+    const input = asRecord(body);
+    return {
+      data: await this.accountSecurity.change(
+        principal,
+        typeof input.password === 'string' ? input.password : '',
+        typeof input.otpCode === 'string' ? input.otpCode : '',
+        { kind: 'recovery' },
+      ),
+    };
+  }
+
+  @Public()
+  @ApiOperation({ security: [] })
+  @Post('recover')
+  @HttpCode(200)
+  @ApiBody({ type: RecoverAccountDto })
+  @ApiData({
+    type: 'object',
+    required: ['recovered'],
+    properties: { recovered: { type: 'boolean' } },
+  })
+  async recover(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    const input = asRecord(body);
+    return {
+      data: await this.accountSecurity.recover(
+        typeof input.username === 'string' ? input.username : '',
+        typeof input.recoveryCode === 'string' ? input.recoveryCode : '',
+        typeof input.newPassword === 'string' ? input.newPassword : '',
+        request.ip ?? '',
+        request.get('user-agent') ?? '',
+      ),
+    };
   }
 
   @Post('verify-password')

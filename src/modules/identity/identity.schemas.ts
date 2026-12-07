@@ -319,6 +319,13 @@ export const writeDictItemSchema = withValidationMessage(
 );
 export type WriteDictItemPayload = z.infer<typeof writeDictItemSchema>;
 
+// AI modified: inline ordering writes just the sort field even if another editor changed the label.
+export const patchDictItemSchema = z.union([
+  z.strictObject({ sortOrder: z.number().int().min(-9999).max(9999) }),
+  writeDictItemSchema,
+]);
+export type PatchDictItemPayload = z.infer<typeof patchDictItemSchema>;
+
 export const publishAnnouncementSchema = withValidationMessage(
   z.preprocess(
     asRecord,

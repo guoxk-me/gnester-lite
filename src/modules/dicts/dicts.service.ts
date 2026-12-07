@@ -297,22 +297,17 @@ export class DictsService {
     manager?: EntityManager,
   ): Promise<DictItemRecord> {
     const repo = this.itemRepo(manager);
-    const entity = await repo.findOne({ where: { id: itemId, dictTypeId } });
-    if (!entity) {
-      throw new AppError({
-        status: 404,
-        code: ERROR_CODES.DICT_ITEM_NOT_FOUND,
-        message: '字典项不存在',
-      });
-    }
-    entity.label = input.label;
-    entity.value = input.value;
-    entity.sortOrder = input.sortOrder;
-    entity.color = input.color;
-    entity.enabled = input.enabled;
-    entity.description = input.description;
     try {
-      const saved = await repo.save(entity);
+      // AI modified: update only the submitted fields so row reordering cannot overwrite another edit.
+      await repo.update({ id: itemId, dictTypeId }, input);
+      const saved = await repo.findOne({ where: { id: itemId, dictTypeId } });
+      if (!saved) {
+        throw new AppError({
+          status: 404,
+          code: ERROR_CODES.DICT_ITEM_NOT_FOUND,
+          message: '字典项不存在',
+        });
+      }
       return toDictItemRecord(saved);
     } catch (error) {
       if (isUniqueViolation(error)) {

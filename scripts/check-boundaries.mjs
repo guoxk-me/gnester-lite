@@ -25,6 +25,7 @@ const publicFiles = new Set(
 );
 // AI modified: entity registration exceptions must name reviewed files, not entire directories.
 const registeredEntities = new Set([
+  'src/modules/identity/account-factor.entity.ts',
   'src/modules/jobs/scheduled-job.entity.ts',
   'src/modules/jobs/scheduled-job-run.entity.ts',
   'src/modules/settings/system-setting.entity.ts',

@@ -1,9 +1,10 @@
+import { AccountFactor } from './account-factor.entity.js';
 import { ERROR_CODES } from '../../common/error-codes.js';
 import { checkDepartment } from './data-scope.js';
 import { importRows, importText, importEnabled } from './batch-import.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, type EntityManager, IsNull } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
 import {
   generateTemporaryPassword,
@@ -554,6 +555,12 @@ export class UsersAdminService {
         },
         manager,
       );
+      // AI modified: retain the enrolled user’s fallback when the authenticator device is lost.
+      await manager.update(
+        AccountFactor,
+        { userId: found.id, totpSecret: IsNull() },
+        { recoveryHash: null },
+      );
       await this.sessions.revokeAllForUser(found.id, now, manager);
       if (actor) {
         await this.audit.record(
@@ -694,7 +701,7 @@ export class UsersAdminService {
     return this.dataSource.transaction(async (manager) => {
       const superAdminRole = await this.access.ensureSuperAdminRole(manager);
       await this.access.findByIdForUpdate(superAdminRole.id, manager);
-      const user = await this.users.findAuthByUsername(username, manager);
+      const user = await this.users.findAuthByUsername(username, manager, true);
       if (!user || user.roleId !== superAdminRole.id) {
         throw new AppError({
           status: 404,
@@ -711,6 +718,7 @@ export class UsersAdminService {
         },
         manager,
       );
+      await manager.delete(AccountFactor, { userId: user.id });
       await this.sessions.revokeAllForUser(user.id, now, manager);
       return {
         userId: user.id,

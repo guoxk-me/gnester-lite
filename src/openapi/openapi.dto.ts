@@ -90,6 +90,8 @@ export class NullableSessionEnvelopeDto {
 }
 
 export class LoginRequestDto {
+  @ApiPropertyOptional({ type: String, pattern: '^\\d{6}$' })
+  otpCode?: string;
   @ApiProperty({ type: String })
   username!: string;
   @ApiProperty({ type: String })

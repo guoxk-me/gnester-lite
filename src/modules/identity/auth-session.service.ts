@@ -1,3 +1,4 @@
+import { AccountSecurityService } from './account-security.service.js';
 import { ERROR_CODES } from '../../common/error-codes.js';
 import { CompletedWrite } from '../../common/completed-write.entity.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -39,6 +40,8 @@ import type {
 @Injectable()
 export class AuthSessionService {
   constructor(
+    @Inject(AccountSecurityService)
+    private readonly accountSecurity: AccountSecurityService,
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(DepartmentsService)
@@ -286,6 +289,7 @@ export class AuthSessionService {
   }
 
   async login(input: {
+    otpCode?: string;
     username: string;
     password: string;
     remember: boolean;
@@ -394,6 +398,30 @@ export class AuthSessionService {
           code: ERROR_CODES.ROLE_NOT_FOUND,
           message: '账号角色无效，请联系管理员',
         });
+      }
+      const factorRefusal = await this.accountSecurity.authorizeFactor(
+        user,
+        input.otpCode ?? '',
+        manager,
+      );
+      if (factorRefusal) {
+        if (factorRefusal.code !== ERROR_CODES.TOTP_REQUIRED)
+          await this.audit.record(
+            {
+              action: 'auth.login',
+              status: 'failure',
+              actorUserId: user.id,
+              actorUsername: user.username,
+              targetType: 'session',
+              targetId: user.id,
+              targetLabel: user.username,
+              ipAddress: input.ipAddress,
+              userAgent: input.userAgent,
+              detail: { reason: factorRefusal.code },
+            },
+            manager,
+          );
+        return factorRefusal;
       }
       const created = await this.sessions.createSession(
         {

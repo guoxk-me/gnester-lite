@@ -26,6 +26,12 @@ curl -fsS http://127.0.0.1:3001/health/ready
 
 初始化命令只向终端输出一次临时密码，首次登录时修改。遗失超级管理员密码时，在受控终端执行 `docker compose exec backend node dist/commands/admin-recover.js admin`。此操作会撤销该账号的现有会话。
 
+## 认证器与密码恢复
+
+启用认证器前，使用 `openssl rand -hex 32` 生成部署专用的 `AUTHENTICATOR_KEY` 并写入受保护的环境配置。所有后端实例使用同一密钥，恢复数据库时同时恢复该密钥。直接替换密钥会使已绑定的认证器无法校验。
+
+用户在个人中心的「账号安全」重新验证当前密码后，可绑定认证器并保存一次性恢复码。已绑定的账号生成新恢复码或解绑时还需要输入新的六位验证码。找回密码会一次性消耗恢复码、解绑认证器并撤销全部会话。管理员发放临时密码时会撤销该账号的全部会话。已绑定认证器的账号仍须通过动态码登录，也可以凭此前保存的恢复码自助找回；未绑定认证器的账号在管理员重置后旧恢复码失效。受控终端执行超级管理员恢复会解除认证器绑定并清除恢复码。
+
 ## HTTPS、Cookie 与实时通知
 
 将域名 DNS 指向入口主机并开放 TCP 80、443。安装 Caddy 后，将示例中的 `{$ADMIN_DOMAIN}` 替换为实际域名，或在 Caddy 服务环境设置该变量。示例保留请求 Host，API 使用代理设置的客户端地址和协议，事件流即时转发。先运行 `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` 再重载服务。检查首页、登录、刷新后恢复会话、写操作及通知流。签发和续期证书需要可达的实际域名。[Caddy 配置](../deploy/Caddyfile.example) · [反向代理指令](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)

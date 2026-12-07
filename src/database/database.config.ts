@@ -14,6 +14,7 @@ import { AnnouncementEntity } from '../modules/notifications/announcement.entity
 import { UserNotificationEntity } from '../modules/notifications/user-notification.entity.js';
 import { SessionEntity } from '../modules/sessions/session.entity.js';
 import { SystemSettingEntity } from '../modules/settings/system-setting.entity.js';
+import { AccountFactor } from '../modules/identity/account-factor.entity.js';
 import { UserEntity } from '../modules/users/user.entity.js';
 
 // AI modified: options assembly is pure; entry points own reading and validating configuration.
@@ -35,6 +36,7 @@ export function configureDatabase(
       RoleEntity,
       SystemSettingEntity,
       UserEntity,
+      AccountFactor,
       SessionEntity,
       AuditLogEntity,
       DepartmentEntity,

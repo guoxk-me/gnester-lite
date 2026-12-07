@@ -9,6 +9,7 @@ import { SessionsModule } from '../sessions/sessions.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuthSessionService } from './auth-session.service.js';
+import { AccountSecurityService } from './account-security.service.js';
 import { AuthController } from './auth.controller.js';
 import { DataScopeService } from './data-scope.service.js';
 import { IdentityGuard } from './identity.guard.js';
@@ -25,6 +26,7 @@ import { IdentityGuard } from './identity.guard.js';
   ],
   controllers: [AuthController],
   providers: [
+    AccountSecurityService,
     AuthSessionService,
     DataScopeService,
     {

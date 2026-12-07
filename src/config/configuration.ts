@@ -33,6 +33,7 @@ export interface StorageConfiguration {
   readonly maxFileSizeBytes: number;
 }
 export interface HttpConfiguration {
+  readonly authenticatorKey?: string;
   readonly mode: RuntimeMode;
   readonly logging: LoggingConfiguration;
   readonly http: Readonly<{
@@ -308,6 +309,8 @@ export function readConfiguration(
   for (const key of ['PORT', 'DATABASE_PORT']) {
     if (env[key] !== undefined) portField(env[key], key);
   }
+  if (env.AUTHENTICATOR_KEY && !/^[a-f0-9]{64}$/i.test(env.AUTHENTICATOR_KEY))
+    invalid('AUTHENTICATOR_KEY');
   if (env.DATABASE_SSL !== undefined)
     booleanField(env.DATABASE_SSL, 'DATABASE_SSL');
   if (env.LOG_LEVEL !== undefined) loggingField(env.LOG_LEVEL, 'level');
@@ -468,6 +471,9 @@ export function readConfiguration(
       host: textField(env.HOST ?? http.host, 'HOST'),
       port: portField(env.PORT ?? http.port, 'PORT'),
     }),
+    ...(env.AUTHENTICATOR_KEY
+      ? { authenticatorKey: env.AUTHENTICATOR_KEY }
+      : {}),
     scheduler,
     rateLimit,
     storage: storageConfiguration,

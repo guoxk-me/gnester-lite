@@ -280,6 +280,211 @@
         ]
       }
     },
+    "/api/auth/factors": {
+      "get": {
+        "operationId": "AuthController_factors",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FactorStatusDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/authenticator": {
+      "post": {
+        "operationId": "AuthController_authenticator",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticatorChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FactorResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/recovery-code": {
+      "post": {
+        "operationId": "AuthController_recoveryCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryCodeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FactorResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/recover": {
+      "post": {
+        "operationId": "AuthController_recover",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "recovered"
+                      ],
+                      "properties": {
+                        "recovered": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "summary": "",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/verify-password": {
       "post": {
         "operationId": "AuthController_verifyPassword",
@@ -2694,7 +2899,25 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WriteDictItemDto"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WriteDictItemDto"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "sortOrder"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "sortOrder": {
+                        "type": "integer",
+                        "minimum": -9999,
+                        "maximum": 9999
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
@@ -4762,6 +4985,10 @@
       "LoginRequestDto": {
         "type": "object",
         "properties": {
+          "otpCode": {
+            "type": "string",
+            "pattern": "^\\d{6}$"
+          },
           "username": {
             "type": "string"
           },
@@ -4933,6 +5160,102 @@
           "requestId",
           "code",
           "message"
+        ]
+      },
+      "FactorStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "hasRecoveryCode": {
+            "type": "boolean"
+          },
+          "canEnroll": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "hasRecoveryCode",
+          "canEnroll"
+        ]
+      },
+      "FactorResultDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "hasRecoveryCode": {
+            "type": "boolean"
+          },
+          "recoveryCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "hasRecoveryCode"
+        ]
+      },
+      "AuthenticatorChangeDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "otpCode": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "enable",
+              "disable"
+            ]
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "otpCode",
+          "action"
+        ]
+      },
+      "RecoveryCodeRequestDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "otpCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
+      "RecoverAccountDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "recoveryCode": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "recoveryCode",
+          "newPassword"
         ]
       },
       "VerifiedPasswordDto": {

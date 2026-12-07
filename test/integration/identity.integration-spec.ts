@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { HttpConfiguration } from '../../src/config/configuration.js';
 import { Test } from '@nestjs/testing';
@@ -10,6 +10,7 @@ import { registerImportBodyLimit } from '../../src/common/import-body-limit.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
 import { JobsService } from '../../src/modules/jobs/jobs.service.js';
+import { CreateAccountFactors1764950000000 } from '../../src/database/migrations/1764950000000-CreateAccountFactors.js';
 import { CreateScheduledJobsTables1764850000000 } from '../../src/database/migrations/1764850000000-CreateScheduledJobsTables.js';
 import { AddReceiptCreationTime1764800000000 } from '../../src/database/migrations/1764800000000-AddReceiptCreationTime.js';
 import { cleanExpiredRecords } from '../../src/database/maintenance.js';
@@ -71,10 +72,19 @@ beforeAll(async () => {
       AddRoleDataScope1764750000000,
       AddReceiptCreationTime1764800000000,
       CreateScheduledJobsTables1764850000000,
+      CreateAccountFactors1764950000000,
     ],
   });
   await migrationConnection.initialize();
   await migrationConnection.runMigrations();
+  await migrationConnection.undoLastMigration();
+  expect(
+    (
+      await migrationConnection.query<{ name: string | null }[]>(
+        "SELECT to_regclass('account_factors')::text AS name",
+      )
+    )[0]?.name,
+  ).toBeNull();
   await migrationConnection.undoLastMigration();
   expect(
     (
@@ -1576,6 +1586,18 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(201);
     const dictItemId: string = createdDictItem.body.data.id;
+    const reordered = await request(http)
+      .patch(`/api/dicts/types/${dictTypeId}/items/${dictItemId}`)
+      .set(adminHeaders)
+      .send({ sortOrder: -20 })
+      .expect(200);
+    expect(reordered.body.data).toMatchObject({
+      label: '官网直连',
+      value: 'web',
+      color: 'success',
+      enabled: true,
+      sortOrder: -20,
+    });
 
     // Duplicate value rejected with 409
     await request(http)
@@ -2247,3 +2269,196 @@ it('keeps recent receipts and audits and can preview and retry cleanup', async (
     await cleanExpiredRecords(db, { ...policy, auditDays: 7, dryRun: false }),
   ).toMatchObject({ audit_logs: 1 });
 });
+
+function otp(counter: number) {
+  const buffer = Buffer.alloc(8);
+  buffer.writeBigUInt64BE(BigInt(counter));
+  const mac = createHmac('sha1', '12345678901234567890')
+    .update(buffer)
+    .digest();
+  return ((mac.readUInt32BE(mac[19]! & 15) & 0x7fffffff) % 1_000_000)
+    .toString()
+    .padStart(6, '0');
+}
+
+// AI modified: exercise both serialized credential consumption and session invalidation over HTTP.
+it('binds an authenticator, refuses replay and consumes a recovery code only once', async () => {
+  const server = application!.getHttpServer();
+  const identity = application!.get(IdentityService);
+  const origin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
+  const initial = await identity.initializeSuperAdmin();
+  const bootstrap = initial.created
+    ? initial
+    : await identity.recoverSuperAdmin('admin');
+  const post = (path: string) =>
+    request(server)
+      .post('/api/auth/' + path)
+      .set(origin);
+  const signIn = (password: string, otpCode?: string) =>
+    post('login').send({
+      username: 'admin',
+      password,
+      remember: false,
+      otpCode,
+    });
+  const sessionHeaders = (response: request.Response) => ({
+    Cookie: extractCookies(response.headers['set-cookie']),
+    'X-Auth-Context': String(response.body.data.authContext),
+  });
+  const first = await signIn(bootstrap.temporaryPassword!).expect(200);
+  const password = 'FactorPassword8' + randomUUID();
+  const active = sessionHeaders(
+    await post('change-password')
+      .set(sessionHeaders(first))
+      .send({
+        currentPassword: bootstrap.temporaryPassword,
+        newPassword: password,
+      })
+      .expect(200),
+  );
+  const other = sessionHeaders(await signIn(password).expect(200));
+  const issue = await post('recovery-code')
+    .set(active)
+    .send({ password })
+    .expect(200);
+  const retired = String(issue.body.data.recoveryCode);
+  expect(
+    (await request(server).get('/api/auth/session').set(other)).body.data,
+  ).toBeNull();
+  const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const counter = Math.floor(Date.now() / 30_000);
+  const enrollment = await post('authenticator')
+    .set(active)
+    .send({
+      action: 'enable',
+      secret: seed,
+      password,
+      otpCode: otp(counter),
+    })
+    .expect(200);
+  const code = String(enrollment.body.data.recoveryCode);
+  expect(code).toHaveLength(48);
+  expect(
+    (await request(server).get('/api/auth/factors').set(active).expect(200))
+      .body.data,
+  ).toEqual({ enabled: true, hasRecoveryCode: true, canEnroll: true });
+  await signIn(password)
+    .expect(401)
+    .expect((response) => expect(response.body.code).toBe('TOTP_REQUIRED'));
+  await signIn(password, otp(counter)).expect(400);
+  const concurrentLogins = await Promise.all([
+    signIn(password, otp(counter + 1)),
+    signIn(password, otp(counter + 1)),
+  ]);
+  expect(
+    concurrentLogins
+      .map((res) => res.status)
+      .sort((first, second) => first - second),
+  ).toEqual([200, 400]);
+  const successful = sessionHeaders(
+    concurrentLogins.find((res) => res.status === 200)!,
+  );
+  // Recovery must also release an account locked by repeated invalid second factors.
+  let refused = await signIn(password, 'invalid');
+  for (let attempt = 0; attempt < 20 && refused.status !== 429; attempt++) {
+    refused = await signIn(password, 'invalid');
+  }
+  expect(refused.status).toBe(429);
+  const newPassword = 'RecoveredAccount8' + randomUUID();
+  const recover = (recoveryCode: string) =>
+    post('recover').send({ username: 'admin', recoveryCode, newPassword });
+  await recover(retired).expect(400);
+  const concurrentRecovery = await Promise.all([recover(code), recover(code)]);
+  expect(
+    concurrentRecovery
+      .map((res) => res.status)
+      .sort((first, second) => first - second),
+  ).toEqual([200, 400]);
+  for (const headers of [active, successful])
+    expect(
+      (await request(server).get('/api/auth/session').set(headers)).body.data,
+    ).toBeNull();
+  await signIn(password).expect(401);
+  await signIn(newPassword).expect(200);
+});
+
+// AI modified: a temporary password must preserve an enrolled member's second-factor recovery route.
+it.each([false, true])(
+  'resets a member password with authenticator enrollment %s',
+  async (enrolled) => {
+    const server = application!.getHttpServer();
+    const identity = application!.get(IdentityService);
+    const role = await identity.createRole({
+      code: 'reset_' + enrolled,
+      name: 'Reset ' + enrolled,
+      description: '',
+      permissions: [],
+    });
+    const username = 'reset.' + enrolled;
+    const member = await identity.createAdminUser({
+      username,
+      displayName: username,
+      email: null,
+      enabled: true,
+      roleId: role.id,
+    });
+    const origin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
+    const post = (path: string) =>
+      request(server)
+        .post('/api/auth/' + path)
+        .set(origin);
+    const login = (password: string) =>
+      post('login').send({ username, password, remember: false });
+    const headers = (response: request.Response) => ({
+      Cookie: extractCookies(response.headers['set-cookie']),
+      'X-Auth-Context': String(response.body.data.authContext),
+    });
+    const initial = await login(member.temporaryPassword).expect(200);
+    const password = 'ResetMember8' + randomUUID();
+    const active = headers(
+      await post('change-password')
+        .set(headers(initial))
+        .send({
+          currentPassword: member.temporaryPassword,
+          newPassword: password,
+        })
+        .expect(200),
+    );
+    const credential = enrolled
+      ? await post('authenticator')
+          .set(active)
+          .send({
+            action: 'enable',
+            secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
+            password,
+            otpCode: otp(Math.floor(Date.now() / 30_000)),
+          })
+          .expect(200)
+      : await post('recovery-code').set(active).send({ password }).expect(200);
+    const reset = await identity.resetUserPassword(member.user.id);
+    expect(
+      (await request(server).get('/api/auth/session').set(active)).body.data,
+    ).toBeNull();
+    const newPassword = 'SavedCredential8' + randomUUID();
+    const recover = () =>
+      post('recover').send({
+        username,
+        newPassword,
+        recoveryCode: credential.body.data.recoveryCode,
+      });
+    if (enrolled) {
+      await login(reset.temporaryPassword)
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('TOTP_REQUIRED'));
+      await recover().expect(200);
+      await login(newPassword).expect(200);
+    } else {
+      await login(reset.temporaryPassword)
+        .expect(200)
+        .expect(({ body }) => expect(body.data.mustChangePassword).toBe(true));
+    }
+    await recover()
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe('INVALID_RECOVERY_CODE'));
+  },
+);

@@ -48,7 +48,11 @@ export class SecurityController {
     return {
       data: await this.governance.listAuditLogs(
         {
-          actions: ['auth.login', 'auth.unlock_screen'],
+          actions: [
+            'auth.login',
+            'auth.unlock_screen',
+            'auth.security_verification',
+          ],
           status: 'failure',
           keyword: query.keyword,
           ipAddress: query.ipAddress,

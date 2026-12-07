@@ -9,7 +9,13 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBody, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiExtraModels,
+  ApiQuery,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import { RequirePermission } from '../../common/auth-decorators.js';
 import { ParseUuidParamPipe } from '../../common/parse-uuid-param.pipe.js';
 import { schemaPipe } from '../../common/schema-validation.pipe.js';
@@ -31,6 +37,8 @@ import { BatchImportReportDto } from '../../openapi/imports.dto.js';
 import { DictsAdminService } from './dicts-admin.service.js';
 import { CurrentPrincipal } from './identity-param.decorators.js';
 import {
+  patchDictItemSchema,
+  type PatchDictItemPayload,
   type CreateDictTypePayload,
   createDictTypeSchema,
   type UpdateDictTypePayload,
@@ -171,11 +179,26 @@ export class DictsController {
   @RequirePermission('manage', 'Dict')
   @Patch('types/:typeId/items/:itemId')
   @ApiData(DictItemDto)
-  @ApiBody({ type: WriteDictItemDto })
+  @ApiExtraModels(WriteDictItemDto)
+  @ApiBody({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(WriteDictItemDto) },
+        {
+          type: 'object',
+          required: ['sortOrder'],
+          additionalProperties: false,
+          properties: {
+            sortOrder: { type: 'integer', minimum: -9999, maximum: 9999 },
+          },
+        },
+      ],
+    },
+  })
   async updateItem(
     @Param('typeId', ParseUuidParamPipe) typeId: string,
     @Param('itemId', ParseUuidParamPipe) itemId: string,
-    @Body(schemaPipe(writeDictItemSchema)) input: WriteDictItemPayload,
+    @Body(schemaPipe(patchDictItemSchema)) input: PatchDictItemPayload,
     @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
     const updated = await this.dictionaries.updateDictItem(

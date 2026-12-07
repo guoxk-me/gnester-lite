@@ -59,3 +59,29 @@ export class UpdateProfileDto {
   @ApiPropertyOptional({ type: String, nullable: true })
   avatarUrl?: string | null;
 }
+
+export class FactorStatusDto {
+  @ApiProperty({ type: Boolean }) enabled!: boolean;
+  @ApiProperty({ type: Boolean }) hasRecoveryCode!: boolean;
+  @ApiProperty({ type: Boolean }) canEnroll!: boolean;
+}
+export class FactorResultDto {
+  @ApiProperty({ type: Boolean }) enabled!: boolean;
+  @ApiProperty({ type: Boolean }) hasRecoveryCode!: boolean;
+  @ApiPropertyOptional({ type: String }) recoveryCode?: string;
+}
+export class RecoveryCodeRequestDto {
+  @ApiProperty({ type: String }) password!: string;
+  @ApiPropertyOptional({ type: String }) otpCode?: string;
+}
+export class AuthenticatorChangeDto {
+  @ApiProperty({ type: String }) password!: string;
+  @ApiProperty({ type: String }) otpCode!: string;
+  @ApiProperty({ enum: ['enable', 'disable'] }) action!: 'enable' | 'disable';
+  @ApiPropertyOptional({ type: String }) secret?: string;
+}
+export class RecoverAccountDto {
+  @ApiProperty({ type: String }) username!: string;
+  @ApiProperty({ type: String }) recoveryCode!: string;
+  @ApiProperty({ type: String }) newPassword!: string;
+}

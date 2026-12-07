@@ -1,6 +1,6 @@
 // AI modified: field redaction cannot clean SQL, credentials or error text embedded in strings.
 const blockedFields =
-  /password|passwd|secret|token|authorization|cookie|credential|connectionstring|dsn|^headers$|^body$|^payload$|^query$|^parameters$|^request$|^response$|^sql$|^url$|^req$|^res$/i;
+  /recovery[_-]?code|authenticator[_-]?key|otp[_-]?code|password|passwd|secret|token|authorization|cookie|credential|connectionstring|dsn|^headers$|^body$|^payload$|^query$|^parameters$|^request$|^response$|^sql$|^url$|^req$|^res$/i;
 const maxText = 2000;
 const maxFields = 40;
 const maxDepth = 5;
@@ -22,7 +22,7 @@ export function logProtection(secrets: readonly string[]) {
       )
       .replace(/\bBearer\s+[^\s"',;]+/gi, 'Bearer [REDACTED]')
       .replace(
-        /((?:password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[=:]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
+        /((?:recovery[_-]?code|authenticator[_-]?key|otp[_-]?code|password|passwd|secret|token|api[_-]?key|authorization|cookie)\s*[=:]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
         '$1[REDACTED]',
       )
       .replace(

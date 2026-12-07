@@ -8,6 +8,7 @@ export function testConfiguration(databaseName = 'gnester_lite_http_test') {
     rootDirectory: fileURLToPath(new URL('../../', import.meta.url)),
     variables: {
       NODE_ENV: 'test',
+      AUTHENTICATOR_KEY: '01'.repeat(32),
       HOST: '127.0.0.1',
       PORT: '3000',
       DATABASE_HOST: '127.0.0.1',

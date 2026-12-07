@@ -132,10 +132,10 @@ export class AuditService {
   }
   // AI modified: login and the security panel share the same rolling window and reset events.
   private readonly activeFailures = `SELECT f.* FROM audit_logs f
-    WHERE f.actor_user_id IS NOT NULL AND f.action IN ('auth.login','auth.unlock_screen') AND f.status='failure'
-      AND f.detail->>'reason'='INVALID_CREDENTIALS' AND f.created_at > $1::timestamptz
+    WHERE f.actor_user_id IS NOT NULL AND f.action IN ('auth.login','auth.unlock_screen','auth.security_verification') AND f.status='failure'
+      AND f.detail->>'reason' IN ('INVALID_CREDENTIALS','INVALID_TOTP','INVALID_CURRENT_PASSWORD') AND f.created_at > $1::timestamptz
       AND NOT EXISTS (SELECT 1 FROM audit_logs r WHERE r.status='success' AND r.created_at >= f.created_at
-        AND ((r.action IN ('auth.login','auth.unlock_screen') AND r.actor_user_id=f.actor_user_id)
+        AND ((r.action IN ('auth.login','auth.unlock_screen','auth.password_recovered','auth.factors_updated') AND r.actor_user_id=f.actor_user_id)
         OR (r.action='admin.login_unlocked' AND r.target_id=f.actor_user_id::text)))`;
 
   async loginSecurityOverview(
@@ -167,7 +167,7 @@ export class AuditService {
       { failedAttempts: number; sourceIps: number }[]
     >(
       `SELECT count(*)::int AS "failedAttempts",count(DISTINCT nullif(ip_address,''))::int AS "sourceIps" FROM audit_logs
-       WHERE action IN ('auth.login','auth.unlock_screen') AND status='failure' AND created_at >= $1 AND ($2::uuid[] IS NULL OR actor_user_id=ANY($2))`,
+       WHERE action IN ('auth.login','auth.unlock_screen','auth.security_verification') AND status='failure' AND created_at >= $1 AND ($2::uuid[] IS NULL OR actor_user_id=ANY($2))`,
       [new Date(now.getTime() - 86400000), actorIds ?? null],
     );
     return {
