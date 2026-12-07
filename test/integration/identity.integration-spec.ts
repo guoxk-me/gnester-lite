@@ -1729,27 +1729,31 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
 
-    // 12b. Audit logs recorded all key security & admin actions
-    const auditRes = await request(http)
-      .get('/api/audit-logs?page=1&pageSize=50')
-      .set('Cookie', rotatedCookie)
-      .set('X-Auth-Context', rotatedAuthContext)
-      .expect(200);
-    const auditActions = (
-      auditRes.body.data.records as Array<{ action: string }>
-    ).map((entry) => entry.action);
-    expect(auditActions).toContain('auth.login');
-    expect(auditActions).toContain('auth.password_changed');
-    expect(auditActions).toContain('admin.role_created');
-    expect(auditActions).toContain('admin.user_created');
-    expect(auditActions).toContain('admin.session_revoked');
-    expect(auditActions).toContain('admin.user_deleted');
-    expect(auditActions).toContain('admin.role_deleted');
-    expect(auditActions).toContain('admin.announcement_published');
-    expect(auditActions).toContain('admin.announcement_deleted');
-    expect(auditActions).toContain('admin.file_deleted');
-    expect(auditActions).toContain('admin.department_created');
-    expect(auditActions).toContain('admin.department_deleted');
+    // AI modified: check each audit action even when newer requests have filled the first page.
+    for (const action of [
+      'auth.login',
+      'auth.password_changed',
+      'admin.role_created',
+      'admin.user_created',
+      'admin.session_revoked',
+      'admin.user_deleted',
+      'admin.role_deleted',
+      'admin.announcement_published',
+      'admin.announcement_deleted',
+      'admin.file_deleted',
+      'admin.department_created',
+      'admin.department_deleted',
+      'settings.update',
+    ]) {
+      await request(http)
+        .get('/api/audit-logs')
+        .query({ action, pageSize: 1 })
+        .set(adminHeaders)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body.data.records[0]).toMatchObject({ action }),
+        );
+    }
 
     // 13. Logout invalidates session
     await request(http)
