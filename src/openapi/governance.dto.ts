@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PartialType } from '@nestjs/swagger';
 
 // AI modified: describe the HTTP payload independently of persistence and controller validation.
 export class AuditLogDto {
@@ -107,6 +107,19 @@ export class SettingsDto {
   security!: SecurityPolicyDto;
   @ApiProperty({ type: () => UploadPolicyDto })
   upload!: UploadPolicyDto;
+}
+
+// AI modified: PATCH accepts any edited subset of fields within each settings group.
+class SiteSettingsChangesDto extends PartialType(SiteSettingsDto) {}
+class SecurityChangesDto extends PartialType(SecurityPolicyDto) {}
+class UploadChangesDto extends PartialType(UploadPolicyDto) {}
+export class SettingsChangesDto {
+  @ApiProperty({ type: () => SiteSettingsChangesDto, required: false })
+  site?: SiteSettingsChangesDto;
+  @ApiProperty({ type: () => SecurityChangesDto, required: false })
+  security?: SecurityChangesDto;
+  @ApiProperty({ type: () => UploadChangesDto, required: false })
+  upload?: UploadChangesDto;
 }
 
 export class SettingsBundleDto {

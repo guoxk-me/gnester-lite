@@ -497,12 +497,55 @@ describe('Identity real-PostgreSQL integration', () => {
       watermarkEnabled: true,
       watermarkText: 'Internal',
     });
+    // AI modified: same-group concurrent edits must preserve both fields and other groups' write history.
+    const untouchedGroups = () =>
+      jobsDatabase.query(
+        "SELECT key, updated_by, updated_at::text, value_json FROM system_settings WHERE key IN ('security', 'upload') ORDER BY key",
+      );
+    const previousGroups = await untouchedGroups();
+    expect(previousGroups).toHaveLength(2);
+    const settingsPath = '/api/settings?include=watermark';
+    await Promise.all([
+      request(http)
+        .patch(settingsPath)
+        .set(adminHeaders)
+        .send({ site: { footerText: 'Footer' } })
+        .expect(200),
+      request(http)
+        .patch(settingsPath)
+        .set(adminHeaders)
+        .send({ site: { siteDescription: 'Description' } })
+        .expect(200),
+    ]);
+    const editedSite = {
+      ...publicSite,
+      footerText: 'Footer',
+      siteDescription: 'Description',
+    };
+    await request(http)
+      .patch(settingsPath)
+      .set(adminHeaders)
+      .send({
+        site: { footerText: 'Invalid batch' },
+        security: { maxLoginFailures: 0 },
+      })
+      .expect(400);
+    expect(
+      (
+        await request(http)
+          .get('/api/settings/public?include=watermark')
+          .expect(200)
+      ).body.data,
+    ).toEqual(editedSite);
+    expect(await untouchedGroups()).toEqual(previousGroups);
     // A full settings form from an older frontend omits both optional fields.
     expect(
       (await request(http).get('/api/settings/public').expect(200)).body.data,
     ).toEqual({
       ...legacyBrand,
       siteName: 'Operations',
+      footerText: 'Footer',
+      siteDescription: 'Description',
       upload: bundle.settings.upload,
     });
     const legacySave = await request(http)
@@ -916,6 +959,11 @@ describe('Identity real-PostgreSQL integration', () => {
     expect(personal.roleDistribution).toEqual([]);
     expect(personal.deviceDistribution).toHaveLength(1);
     await request(http)
+      .patch('/api/settings')
+      .set(memberHeaders)
+      .send({ site: { footerText: 'Member' } })
+      .expect(403);
+    await request(http)
       .get('/api/settings')
       .set('Cookie', memberCookie2)
       .set('X-Auth-Context', memberCtx2)
@@ -972,6 +1020,16 @@ describe('Identity real-PostgreSQL integration', () => {
       })
       .expect(200);
 
+    await request(http)
+      .get('/api/users?keyword=member.one')
+      .set(adminHeaders)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data.records[0]).toMatchObject({
+          id: memberId,
+          roleName: '测试成员',
+        }),
+      );
     await request(http)
       .get('/api/admin/announcements/recipients/roles?page=2&pageSize=1')
       .set('Cookie', memberCookie2)
@@ -1711,7 +1769,18 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('Cookie', rotatedCookie)
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
-    expect(resetRes.body.data.temporaryPassword).toBeTruthy();
+    const resetPassword: string = resetRes.body.data.temporaryPassword;
+    await memberLogin('MemberPassword123').expect(401);
+    await memberLogin(resetPassword)
+      .expect(200)
+      .expect(({ body }) => expect(body.data.mustChangePassword).toBe(true));
+    await database.query(
+      "UPDATE users SET temp_password_expires_at = now() - interval '1 second' WHERE id = $1",
+      [memberId],
+    );
+    await memberLogin(resetPassword)
+      .expect(401)
+      .expect(({ body }) => expect(body.code).toBe('TEMP_PASSWORD_EXPIRED'));
 
     await request(http)
       .delete(`/api/users/${memberId}`)

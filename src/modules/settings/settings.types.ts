@@ -15,6 +15,7 @@ export const securityDefaults = {
   passwordMinLength: 8,
   maxLoginFailures: 5,
 };
+export const settingsGroups = ['site', 'security', 'upload'] as const;
 export interface SystemSettingsBundle {
   site: typeof siteDefaults;
   security: typeof securityDefaults;
@@ -43,6 +44,23 @@ function group(
     invalid(name);
   return input as Record<string, unknown>;
 }
+// AI modified: apply only the edited fields to the snapshot read under the settings write lock.
+export function applySettingsChanges(
+  input: unknown,
+  current: SystemSettingsBundle,
+) {
+  const changes = group(input, settingsGroups, 'settings');
+  const editedGroups = settingsGroups.filter((key) =>
+    Object.hasOwn(changes, key),
+  );
+  if (!editedGroups.length) invalid('settings');
+  for (const key of editedGroups) {
+    const fields = group(changes[key], Object.keys(current[key]), key);
+    if (!Object.keys(fields).length) invalid(key);
+    Object.assign(current[key], fields);
+  }
+  return editedGroups;
+}
 function integer(input: unknown, min: number, max: number, field: string) {
   if (
     typeof input !== 'number' ||
@@ -66,7 +84,7 @@ export function validateSettings(
   input: unknown,
   defaults: SystemSettingsBundle,
 ): SystemSettingsBundle {
-  const groups = group(input, ['site', 'security', 'upload'], 'settings');
+  const groups = group(input, settingsGroups, 'settings');
   const site = group(groups.site, Object.keys(siteDefaults), 'site');
   const security = group(
     groups.security,

@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { SystemSettingEntity } from './system-setting.entity.js';
 import {
+  applySettingsChanges,
+  settingsGroups,
   siteDefaults,
   securityDefaults,
   validateSettings,
@@ -24,12 +26,10 @@ export class SettingsService {
       ...(row?.valueJson as Partial<SystemSettingsBundle[K]> | undefined),
     };
   }
-  async read(defaults: SystemSettingsBundle) {
+  async read(defaults: SystemSettingsBundle, manager = this.database.manager) {
     // AI modified: read all groups in one PostgreSQL snapshot so concurrent saves cannot mix revisions.
     const settings = structuredClone(defaults);
-    for (const row of await this.database
-      .getRepository(SystemSettingEntity)
-      .find()) {
+    for (const row of await manager.getRepository(SystemSettingEntity).find()) {
       if (row.key === 'site' || row.key === 'security' || row.key === 'upload')
         Object.assign(settings[row.key], row.valueJson);
     }
@@ -50,25 +50,27 @@ export class SettingsService {
     defaults: SystemSettingsBundle,
     userId: string,
     manager: EntityManager,
+    partial = false,
   ) {
     // AI modified: older clients omit watermark fields; serialize saves so they retain the latest policy.
     await manager.query(
       "SELECT pg_advisory_xact_lock(hashtextextended('gnester.settings', 0))",
     );
-    const site = await manager.findOneBy(SystemSettingEntity, { key: 'site' });
-    const settings = validateSettings(input, {
+    const current = await this.read(defaults, manager);
+    // AI modified: keep the last editor and timestamp of untouched settings groups.
+    const groups = partial
+      ? applySettingsChanges(input, current)
+      : settingsGroups;
+    const settings = validateSettings(partial ? current : input, {
       ...defaults,
-      site: {
-        ...defaults.site,
-        ...(site?.valueJson as Partial<typeof siteDefaults>),
-      },
+      site: current.site,
     });
     await manager.upsert(
       SystemSettingEntity,
-      Object.entries(settings).map(([key, valueJson]) => ({
+      groups.map((key) => ({
         key,
         group: key,
-        valueJson,
+        valueJson: settings[key],
         isPublic: key === 'site',
         updatedBy: userId,
       })),

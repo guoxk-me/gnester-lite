@@ -177,7 +177,11 @@ export class GovernanceService {
     return { settings: await this.settings.read(defaults), defaults };
   }
 
-  async saveSettings(input: unknown, principal: AuthenticatedPrincipal) {
+  async saveSettings(
+    input: unknown,
+    principal: AuthenticatedPrincipal,
+    partial = false,
+  ) {
     const defaults = this.settingsDefaults();
     return this.dataSource.transaction(async (manager) => {
       const settings = await this.settings.save(
@@ -185,6 +189,7 @@ export class GovernanceService {
         defaults,
         principal.user.id,
         manager,
+        partial,
       );
       await this.audit.record(
         {

@@ -4823,6 +4823,69 @@
         "tags": [
           "settings"
         ]
+      },
+      "patch": {
+        "operationId": "SettingsController_edit",
+        "parameters": [
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "Opt in to workspace watermark settings.",
+            "schema": {
+              "enum": [
+                "watermark"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChangesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SettingsBundleDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/WriteRateLimited"
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "settings"
+        ]
       }
     },
     "/api/system/monitor": {
@@ -7391,6 +7454,80 @@
           "settings",
           "defaults"
         ]
+      },
+      "SiteSettingsChangesDto": {
+        "type": "object",
+        "properties": {
+          "siteName": {
+            "type": "string"
+          },
+          "siteEdition": {
+            "type": "string"
+          },
+          "siteDescription": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": "string"
+          },
+          "footerText": {
+            "type": "string"
+          },
+          "watermarkEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "watermarkText": {
+            "type": "string",
+            "maxLength": 64,
+            "default": ""
+          }
+        }
+      },
+      "SecurityChangesDto": {
+        "type": "object",
+        "properties": {
+          "sessionIdleTimeoutMinutes": {
+            "type": "number"
+          },
+          "rememberMeDays": {
+            "type": "number"
+          },
+          "passwordMinLength": {
+            "type": "number"
+          },
+          "maxLoginFailures": {
+            "type": "number"
+          }
+        }
+      },
+      "UploadChangesDto": {
+        "type": "object",
+        "properties": {
+          "maxFileSizeMb": {
+            "type": "number"
+          },
+          "allowedMimeTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SettingsChangesDto": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/SiteSettingsChangesDto"
+          },
+          "security": {
+            "$ref": "#/components/schemas/SecurityChangesDto"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/UploadChangesDto"
+          }
+        }
       },
       "RuntimeMetricsDto": {
         "type": "object",

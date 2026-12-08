@@ -58,7 +58,7 @@ HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm st
 - **审计日志**：持有 `read:AuditLog` 可查询 `GET /api/audit-logs` 或调用 `GET /api/audit-logs/export`。CSV 使用相同的筛选条件和数据范围，最多返回 5,000 行。`X-Export-Truncated: true` 表示仍有匹配项。导出写入 `audit.exported` 审计记录。
 - **登录安全**：审计读取权限允许访问 `GET /api/security/login-overview` 和 `GET /api/security/failed-logins`。超级管理员使用 `POST /api/security/login-locks/:id/unlock` 解锁，系统记录 `admin.login_unlocked`。
 - **数据范围**：部署前运行角色数据范围迁移。现有角色默认全部数据，角色可选全部、本部门及子部门、本部门、本人和自定义部门。部门、审计、文件和公告接口会核验当前用户的数据范围。
-- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌和有效上传策略 `upload`。具有 `manage:Setting` 权限的用户通过 `GET/PUT /api/settings` 读取和保存站点、安全与上传策略。这三个请求可加 `?include=watermark` 获取 `watermarkEnabled` 和 `watermarkText`。旧客户端保存其他设置时，服务端保留已配置的水印。旧站点默认关闭水印。部署时先运行迁移。安全分组里的临时密码规则保持只读。
+- **系统参数**：`GET /api/settings/public` 返回登录前可用的站点品牌和有效上传策略 `upload`。具有 `manage:Setting` 权限的用户通过 `GET /api/settings` 读取站点、安全与上传策略。编辑时使用 `PATCH /api/settings` 只提交改动字段，例如 `{"site":{"footerText":"运营中心"}}`。服务端合并不同字段的并发修改，同一字段以最后一次保存为准。旧客户端仍可通过 `PUT /api/settings` 保存完整配置。上述请求可加 `?include=watermark` 获取 `watermarkEnabled` 和 `watermarkText`。旧客户端保存其他设置时，服务端保留已配置的水印。旧站点默认关闭水印。部署时先运行迁移。安全分组里的临时密码规则保持只读。
 - **仪表盘**：`GET /api/dashboard/overview?days=7|30` 按 UTC 日期汇总。同时具有审计读取权限和全部数据范围的账号获取全局统计，其余账号获取个人统计。
 - **批量导入**：`POST /api/users/import` 仅超级管理员可用，`POST /api/dicts/types/:typeId/items/import` 需要 `manage:Dict`。每次 1–500 行。响应列出成功数、失败数及错误行，用户导入在本次响应中返回临时密码。
 - **探针**：`GET /health/live`、`GET /health/ready`

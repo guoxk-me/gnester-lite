@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applySettingsChanges,
   siteDefaults,
   securityDefaults,
   validateSettings,
@@ -12,6 +13,19 @@ const defaults = {
 describe('system policy boundaries', () => {
   it('accepts installation defaults including a fractional storage limit', () =>
     expect(validateSettings(defaults, defaults)).toEqual(defaults));
+  it.each([
+    {},
+    { site: {} },
+    { site: null },
+    { site: { unknown: 1 } },
+    { unknown: {} },
+  ])('rejects an empty or unknown settings patch', (patch) =>
+    expect(() =>
+      applySettingsChanges(patch, structuredClone(defaults)),
+    ).toThrow(
+      expect.objectContaining({ code: 'VALIDATION_FAILED', status: 400 }),
+    ),
+  );
   it('trims the optional label and defaults legacy watermark fields', () => {
     const { watermarkText, watermarkEnabled, ...legacySite } = siteDefaults;
     expect(

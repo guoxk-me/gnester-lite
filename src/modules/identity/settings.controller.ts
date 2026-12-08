@@ -3,8 +3,17 @@ import {
   PublicSettingsDto,
   SettingsBundleDto,
   SettingsDto,
+  SettingsChangesDto,
 } from '../../openapi/governance.dto.js';
-import { Body, Controller, Get, Inject, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Patch,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Public, RequirePermission } from '../../common/auth-decorators.js';
 import { GovernanceService } from './governance.service.js';
@@ -56,6 +65,22 @@ export class SettingsController {
   ) {
     return this.settingsResponse(
       await this.governance.saveSettings(body, principal),
+      include,
+    );
+  }
+
+  // AI modified: partial saves preserve unrelated edits from other administrators.
+  @RequirePermission('manage', 'Setting')
+  @Patch()
+  @ApiData(SettingsBundleDto)
+  @ApiBody({ type: SettingsChangesDto })
+  async edit(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+    @Query('include') include?: string,
+  ) {
+    return this.settingsResponse(
+      await this.governance.saveSettings(body, principal, true),
       include,
     );
   }
