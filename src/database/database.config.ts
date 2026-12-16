@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { DataSourceOptions } from 'typeorm';
 import type { DatabaseConfiguration } from '../config/configuration.js';
+import { BackgroundTaskEntity } from '../modules/jobs/background-task.entity.js';
 import { ScheduledJobEntity } from '../modules/jobs/scheduled-job.entity.js';
 import { ScheduledJobRunEntity } from '../modules/jobs/scheduled-job-run.entity.js';
 import { CompletedWrite } from '../common/completed-write.entity.js';
@@ -30,6 +31,7 @@ export function configureDatabase(
     database: database.name,
     ssl: database.ssl,
     entities: [
+      BackgroundTaskEntity,
       ScheduledJobEntity,
       ScheduledJobRunEntity,
       CompletedWrite,

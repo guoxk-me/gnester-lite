@@ -63,6 +63,12 @@ HTTP 默认 `127.0.0.1:3000`（如需避开端口冲突可设 `PORT=3100 pnpm st
 - **批量导入**：`POST /api/users/import` 仅超级管理员可用，`POST /api/dicts/types/:typeId/items/import` 需要 `manage:Dict`。每次 1–500 行。响应列出成功数、失败数及错误行，用户导入在本次响应中返回临时密码。
 - **探针**：`GET /health/live`、`GET /health/ready`
 
+### 资源管理与异步导出
+
+升级前在目标库核对 `pnpm migration:show`，应用 `1765000000000-ResourceTasks` 后再启动新版服务。迁移通过视图统计用户头像和站点 Logo 中的 `/api/files/{id}/content` 引用，并用触发器协调引用写入和删除。其他业务引用需单独接入。回滚该迁移会移除视图、触发器以及任务表中的历史和结果，保留原文件。
+
+`GET /api/files/summary` 返回当前数据范围内的统计，`GET /api/files/:id/references` 返回引用来源。持有文件管理权限的用户可通过 `POST /api/tasks/resource-export` 导出资源元数据，每人同时最多一个任务，每次最多 10,000 条。`GET /api/tasks` 展示本人最近 50 个任务。下载 JSON 时再次核验数据范围，终态任务及结果在七天后清理。异步导出与 `/api/jobs` 的定时调度配置分开管理。
+
 ## Docker 全栈一键部署
 
 与同级目录的 `../gvueter-lite` 配合，通过 [compose.prod.yaml](compose.prod.yaml) 一键启动 PostgreSQL + 后端 + 前端 Nginx（默认暴露 `http://127.0.0.1:8080`，Nginx 自动将 `/api/` 同源反代至 `backend:3000` 并保留 `Host` 头以通过 CSRF 校验）：

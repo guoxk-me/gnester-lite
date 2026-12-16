@@ -55,6 +55,26 @@ export function matchesFileSignature(
         matchesAt(buffer, GIF87A_SIGNATURE) ||
         matchesAt(buffer, GIF89A_SIGNATURE)
       );
+    // AI modified: reject renamed uploads before enabling native media preview.
+    case 'audio/mpeg':
+      return (
+        matchesAt(buffer, [73, 68, 51]) ||
+        (buffer.length > 3 && buffer[0] === 255 && (buffer[1]! & 0xe6) === 0xe2)
+      );
+    case 'audio/flac':
+      return matchesAt(buffer, [102, 76, 97, 67]);
+    case 'audio/wav':
+      return (
+        matchesAt(buffer, RIFF_SIGNATURE) &&
+        matchesAt(buffer, [87, 65, 86, 69], 8)
+      );
+    case 'video/mp4':
+      return (
+        matchesAt(buffer, [102, 116, 121, 112], 4) &&
+        /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(
+          buffer.toString('ascii', 8, 12),
+        )
+      );
     case 'application/pdf':
       return matchesAt(buffer, PDF_SIGNATURE);
     case 'text/plain':

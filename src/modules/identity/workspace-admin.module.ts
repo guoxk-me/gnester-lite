@@ -3,6 +3,11 @@ import { AccessModule } from '../access/access.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { DepartmentsModule } from '../departments/departments.module.js';
 import { DictsModule } from '../dicts/dicts.module.js';
+import { JobsModule } from '../jobs/jobs.module.js';
+import {
+  BackgroundTasksController,
+  ResourceExportWorker,
+} from './background-tasks.controller.js';
 import { FilesModule } from '../files/files.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
@@ -26,13 +31,20 @@ import { NotificationsController } from './notifications.controller.js';
     AuditModule,
     DepartmentsModule,
     DictsModule,
+    JobsModule,
     FilesModule,
     NotificationsModule,
     SettingsModule,
     UsersModule,
   ],
-  controllers: [DictsController, FilesController, NotificationsController],
+  controllers: [
+    BackgroundTasksController,
+    DictsController,
+    FilesController,
+    NotificationsController,
+  ],
   providers: [
+    ResourceExportWorker,
     DictsAdminService,
     FilesAdminService,
     ConfiguredFileUploadInterceptor,

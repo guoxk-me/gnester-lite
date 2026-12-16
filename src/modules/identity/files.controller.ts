@@ -218,8 +218,43 @@ export class FilesController {
   }
 
   @RequirePermission('manage', 'File')
+  @Get('summary')
+  @ApiData({
+    type: 'object',
+    properties: {
+      total: { type: 'number' },
+      bytes: { type: 'number' },
+      unused: { type: 'number' },
+    },
+  })
+  async summary(@CurrentPrincipal() actor: AuthenticatedPrincipal) {
+    return { data: await this.fileAdmin.summary(actor) };
+  }
+  @RequirePermission('manage', 'File')
+  @Get(':id/references')
+  @ApiData({
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string' },
+        sourceId: { type: 'string' },
+        label: { type: 'string' },
+      },
+    },
+  })
+  async references(
+    @Param('id', ParseUuidParamPipe) id: string,
+    @CurrentPrincipal() actor: AuthenticatedPrincipal,
+  ) {
+    return { data: await this.fileAdmin.references(id, actor) };
+  }
+  @RequirePermission('manage', 'File')
   @Get()
   @ApiData(StoredFileDto, 200, 'page')
+  @ApiQuery({ name: 'kind', required: false, type: String })
+  @ApiQuery({ name: 'usage', required: false, type: String })
+  @ApiQuery({ name: 'id', required: false, type: String })
   @ApiQuery({ name: 'keyword', required: false, type: String })
   @ApiQuery({ name: 'category', required: false, type: String })
   @ApiQuery({ name: 'mimePrefix', required: false, type: String })
@@ -227,6 +262,9 @@ export class FilesController {
   @ApiQuery({ name: 'pageSize', required: false, type: Number })
   async list(
     @CurrentPrincipal() principal: AuthenticatedPrincipal,
+    @Query('kind') kind?: string,
+    @Query('usage') usage?: string,
+    @Query('id') id?: string,
     @Query('keyword') keyword?: string,
     @Query('category') category?: string,
     @Query('mimePrefix') mimePrefix?: string,
@@ -235,6 +273,9 @@ export class FilesController {
   ) {
     const result = await this.fileAdmin.listStoredFiles(
       {
+        kind: parseOptionalText(kind),
+        usage: parseOptionalText(usage),
+        id: parseOptionalText(id),
         keyword: parseOptionalText(keyword),
         category: parseOptionalText(category),
         mimePrefix: parseOptionalText(mimePrefix),

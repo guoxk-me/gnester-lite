@@ -9,7 +9,9 @@ import { DataSource } from 'typeorm';
 import { registerImportBodyLimit } from '../../src/common/import-body-limit.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
+import { BackgroundTasksService } from '../../src/modules/jobs/background-tasks.service.js';
 import { JobsService } from '../../src/modules/jobs/jobs.service.js';
+import { ResourceTasks1765000000000 } from '../../src/database/migrations/1765000000000-ResourceTasks.js';
 import { CreateAccountFactors1764950000000 } from '../../src/database/migrations/1764950000000-CreateAccountFactors.js';
 import { CreateScheduledJobsTables1764850000000 } from '../../src/database/migrations/1764850000000-CreateScheduledJobsTables.js';
 import { AddReceiptCreationTime1764800000000 } from '../../src/database/migrations/1764800000000-AddReceiptCreationTime.js';
@@ -73,10 +75,19 @@ beforeAll(async () => {
       AddReceiptCreationTime1764800000000,
       CreateScheduledJobsTables1764850000000,
       CreateAccountFactors1764950000000,
+      ResourceTasks1765000000000,
     ],
   });
   await migrationConnection.initialize();
   await migrationConnection.runMigrations();
+  await migrationConnection.undoLastMigration();
+  expect(
+    (
+      await migrationConnection.query<{ name: string | null }[]>(
+        "SELECT to_regclass('background_tasks')::text AS name",
+      )
+    )[0]?.name,
+  ).toBeNull();
   await migrationConnection.undoLastMigration();
   expect(
     (
@@ -94,6 +105,8 @@ beforeAll(async () => {
     )[0]?.name,
   ).toBeNull();
   await migrationConnection.runMigrations();
+  // AI modified: exercise both claims before the application's poller starts.
+  await checkExportRetry(migrationConnection);
   await migrationConnection.destroy();
 
   await logging.ready();
@@ -105,6 +118,50 @@ beforeAll(async () => {
   registerImportBodyLimit(application);
   await application.init();
 }, 60_000);
+
+async function checkExportRetry(database: DataSource) {
+  const roleId = randomUUID();
+  const ownerId = randomUUID();
+  await database.query(
+    "INSERT INTO roles(id,code,name) VALUES($1,'export_test','Export test')",
+    [roleId],
+  );
+  await database.query(
+    "INSERT INTO users(id,username,display_name,role_id,password_hash) VALUES($1,'export_test','Export test',$2,'unused')",
+    [ownerId, roleId],
+  );
+  const tasks = new BackgroundTasksService(database);
+  const { id } = await tasks.enqueue(ownerId);
+  let markStarted!: () => void;
+  let allowFinish!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    allowFinish = resolve;
+  });
+  const expired = tasks.runNext(async () => {
+    markStarted();
+    await resume;
+    return { rows: [] };
+  });
+  await started;
+  await database.query(
+    "UPDATE background_tasks SET updated_at=now()-interval '11 minutes' WHERE id=$1",
+    [id],
+  );
+  await tasks.maintain();
+  await tasks.enqueue(ownerId, undefined, id);
+  const retried = await tasks.runNext(async () => {
+    allowFinish();
+    await expired;
+    return { rows: [] };
+  });
+  expect(await expired).toBeUndefined();
+  expect(retried).toEqual({ ownerId, completed: true });
+  await database.query('DELETE FROM users WHERE id=$1', [ownerId]);
+  await database.query('DELETE FROM roles WHERE id=$1', [roleId]);
+}
 
 afterAll(async () => {
   await application?.close();
@@ -1448,6 +1505,110 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
 
+    // AI modified: an active avatar is protected until the owner unlinks it.
+    const resourceGet = (path: string) =>
+      request(http)
+        .get(path)
+        .set('Cookie', rotatedCookie)
+        .set('X-Auth-Context', rotatedAuthContext);
+    // AI modified: exercise the actual worker and require a private, downloadable report.
+    const createdTask = await request(http)
+      .post('/api/tasks/resource-export')
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(201);
+    const taskId: string = createdTask.body.data.id;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const status = await resourceGet('/api/tasks').expect(200);
+      if (status.body.data[0]?.status === 'completed') break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const report = await resourceGet(`/api/tasks/${taskId}/download`).expect(
+      200,
+    );
+    expect((report.body as Buffer).toString()).toContain(avatar.body.data.id);
+    await request(http)
+      .get(`/api/tasks/${taskId}/download`)
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .expect(403);
+    // AI modified: only failed jobs can retry, and cancellation must not overwrite a finished output.
+    const taskPost = (path: string) =>
+      request(http)
+        .post('/api/tasks/' + path)
+        .set('Cookie', rotatedCookie)
+        .set('X-Auth-Context', rotatedAuthContext);
+    await taskPost(taskId + '/cancel').expect(409);
+    const failedId = randomUUID();
+    await database.query(
+      "INSERT INTO background_tasks(id,owner_id,status) SELECT $1,owner_id,'failed' FROM background_tasks WHERE id=$2",
+      [failedId, taskId],
+    );
+    await taskPost(failedId + '/retry').expect(201);
+    await taskPost(failedId + '/cancel').expect(201);
+    await resourceGet('/api/tasks/' + failedId + '/download').expect(409);
+    const summary = await resourceGet('/api/files/summary').expect(200);
+    expect(summary.body.data.total).toBeGreaterThan(summary.body.data.unused);
+    // AI modified: picker lookups and cleanup must agree on a referenced file.
+    const lookup = '/api/files?kind=image&id=' + avatar.body.data.id;
+    const used = await resourceGet(lookup + '&usage=used').expect(200);
+    expect(used.body.data.records).toMatchObject([
+      { id: avatar.body.data.id, referenceCount: 1 },
+    ]);
+    const unused = await resourceGet(lookup + '&usage=unused').expect(200);
+    expect(unused.body.data.total).toBe(0);
+    const references = await resourceGet(
+      `/api/files/${avatar.body.data.id}/references`,
+    ).expect(200);
+    expect(references.body.data[0].kind).toBe('avatar');
+    await request(http)
+      .delete(`/api/files/${avatar.body.data.id}`)
+      .set('Cookie', rotatedCookie)
+      .set('X-Auth-Context', rotatedAuthContext)
+      .expect(409);
+    await request(http)
+      .patch('/api/auth/profile')
+      .set('Host', '127.0.0.1:3000')
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('Cookie', memberCookie2)
+      .set('X-Auth-Context', memberCtx2)
+      .send({
+        displayName: 'Member One',
+        email: 'member1@example.com',
+        avatarUrl: null,
+      })
+      .expect(200);
+    // AI modified: copied links alone must block cleanup after the avatar is unlinked.
+    const [siteBeforeLogoTest]: { value_json: Record<string, unknown> }[] =
+      await database.query(
+        "SELECT value_json FROM system_settings WHERE key='site'",
+      );
+    try {
+      const path = `/api/files/${avatar.body.data.id}/content`;
+      for (const url of [
+        path + '#logo',
+        'https://admin.example.org' + path + '?v=1#logo',
+      ]) {
+        await database.query(
+          "UPDATE system_settings SET value_json=jsonb_set(value_json,'{logoUrl}',to_jsonb($1::text)) WHERE key='site'",
+          [url],
+        );
+        expect(
+          (await resourceGet(lookup + '&usage=unused').expect(200)).body.data
+            .total,
+        ).toBe(0);
+        await request(http)
+          .delete(`/api/files/${avatar.body.data.id}`)
+          .set('Cookie', rotatedCookie)
+          .set('X-Auth-Context', rotatedAuthContext)
+          .expect(409);
+      }
+    } finally {
+      await database.query(
+        "UPDATE system_settings SET value_json=$1 WHERE key='site'",
+        [siteBeforeLogoTest!.value_json],
+      );
+    }
     await request(http)
       .delete(`/api/files/${avatar.body.data.id}`)
       .set('Cookie', rotatedCookie)
@@ -1994,6 +2155,11 @@ describe('Identity real-PostgreSQL integration', () => {
       const tree = flatten(await get('departments/tree'));
       for (const d of [parent, child, other])
         expect(tree.includes(d)).toBe((depts as readonly string[]).includes(d));
+      // AI modified: a picker must not recover departments hidden by the operator's scope.
+      const options = await get('departments/options?pageSize=100');
+      const ids = options.records.map((row: { id: string }) => row.id);
+      for (const id of [parent, child, other])
+        expect(ids.includes(id)).toBe(tree.includes(id));
       const paths = [
         'files',
         'admin/announcements',

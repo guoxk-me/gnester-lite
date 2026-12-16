@@ -84,6 +84,25 @@ export class FilesAdminService {
     );
   }
 
+  async summary(actor: AuthenticatedPrincipal) {
+    return this.files.summary(
+      (await this.dataScope.resolveDataScope(actor)).userIds,
+    );
+  }
+  async references(id: string, actor: AuthenticatedPrincipal) {
+    const sources = await this.files.references(
+      id,
+      (await this.dataScope.resolveDataScope(actor)).userIds,
+    );
+    // AI modified: never disclose another profile to file-only administrators.
+    return sources.map((source) =>
+      source.kind === 'avatar' &&
+      !actor.isSuperAdmin &&
+      source.sourceId !== actor.user.id
+        ? { kind: 'avatar', sourceId: '', label: '' }
+        : source,
+    );
+  }
   async getStoredFileContent(
     id: string,
     actor: AuthenticatedPrincipal,

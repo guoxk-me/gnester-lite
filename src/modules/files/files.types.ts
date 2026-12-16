@@ -5,6 +5,10 @@ export const ALLOWED_FILE_MIME_TYPES = [
   'image/jpeg',
   'image/webp',
   'image/gif',
+  'audio/mpeg',
+  'audio/flac',
+  'audio/wav',
+  'video/mp4',
   'application/pdf',
   'text/plain',
   'text/csv',
@@ -43,6 +47,9 @@ export interface StoredFileDto {
 export interface StoredFileListQuery {
   readonly keyword?: string;
   readonly category?: string;
+  readonly kind?: string;
+  readonly usage?: string;
+  readonly id?: string;
   readonly mimePrefix?: string;
   readonly page: number;
   readonly pageSize: number;

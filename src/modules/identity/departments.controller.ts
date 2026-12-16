@@ -63,6 +63,54 @@ export class DepartmentsController {
     @Inject(UsersAdminService) private readonly usersAdmin: UsersAdminService,
   ) {}
 
+  // AI modified: paginate only nodes visible under the current department scope.
+  @Get('options')
+  @RequirePermission('read', 'Department')
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
+  @ApiData(
+    {
+      type: 'object',
+      properties: { id: { type: 'string' }, label: { type: 'string' } },
+    },
+    200,
+    'page',
+  )
+  async options(
+    @CurrentPrincipal() principal: AuthenticatedPrincipal,
+    @Query('keyword') keyword?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const paging = parsePagination({ page, pageSize });
+    const tree = await this.departmentsAdmin.listDepartmentTree(
+      { enabledOnly: true },
+      principal,
+    );
+    const matches: { id: string; label: string }[] = [];
+    const term =
+      typeof keyword === 'string' ? keyword.trim().toLowerCase() : '';
+    function visit(nodes: typeof tree) {
+      for (const node of nodes) {
+        if (
+          node.id === term ||
+          node.name.toLowerCase().includes(term) ||
+          node.code.toLowerCase().includes(term)
+        )
+          matches.push({ id: node.id, label: node.name });
+        visit(node.children);
+      }
+    }
+    visit(tree);
+    const start = (paging.page - 1) * paging.pageSize;
+    return {
+      data: {
+        records: matches.slice(start, start + paging.pageSize),
+        total: matches.length,
+      },
+    };
+  }
   @Get('tree')
   @ApiData(DepartmentTreeDto, 200, 'array')
   @ApiQuery({ name: 'includeDisabled', required: false, type: Boolean })

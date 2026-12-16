@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 
 // AI modified: describe the HTTP payload independently of persistence and controller validation.
 export class StoredFileDto {
+  @ApiProperty({ type: Number, required: false }) referenceCount?: number;
   @ApiProperty({ type: String })
   id!: string;
   @ApiProperty({ type: String })

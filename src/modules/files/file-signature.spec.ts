@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { assertFileSignature, matchesFileSignature } from './file-signature.js';
 
 describe('file signature validation', () => {
+  it.each([
+    ['audio/mpeg', 'ID3\x04\x00'],
+    ['audio/flac', 'fLaC'],
+    ['audio/wav', 'RIFF\x01\x00\x00\x00WAVE'],
+    ['video/mp4', '\x00\x00\x00\x18ftypisom'],
+  ])('checks the declared media container for %s', (mime, signature) => {
+    expect(matchesFileSignature(mime, Buffer.from(signature, 'latin1'))).toBe(
+      true,
+    );
+    expect(matchesFileSignature(mime, Buffer.from('<html>'))).toBe(false);
+  });
   it('accepts valid binary and text signatures for allowed MIME types', () => {
     expect(
       matchesFileSignature(
