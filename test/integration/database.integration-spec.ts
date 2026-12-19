@@ -5,14 +5,14 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createServer, type Server } from 'node:net';
+import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
+import { setupHttp } from '../../src/bootstrap/http.js';
 import { HealthService } from '../../src/health/health.service.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
 import { AppModule } from '../../src/app.module.js';
@@ -50,7 +50,7 @@ const deploymentVariables = {
 const migrationDirectory = resolve(output, 'test/generated-migrations');
 let maintenanceConnection: DataSource;
 let testConnection: DataSource;
-let application: INestApplication<Server> | undefined;
+let application: NestExpressApplication | undefined;
 let hasCreatedDatabase = false;
 const children = new Set<ChildProcess>();
 
@@ -132,7 +132,7 @@ describe('PostgreSQL foundation', () => {
     }).compile();
     application = module.createNestApplication();
     application.useLogger(false);
-    registerRequestLogging(application);
+    setupHttp(application, configuration);
     await application.init();
     const connection = application.get(DataSource);
     const databases = await connection.query<{ database: string }[]>(
@@ -265,6 +265,58 @@ describe('PostgreSQL foundation', () => {
     );
     expect(tables[0]?.table).toBeNull();
   });
+  it('runs both admin commands against the isolated database without starting polling workers', async () => {
+    const options = {
+      cwd: tmpdir(),
+      timeout: 15000,
+      env: { ...deploymentVariables, SCHEDULER_ENABLED: 'true' },
+    };
+    await executeFile(
+      process.execPath,
+      [
+        resolve(productionBundle, 'node_modules/typeorm/cli.js'),
+        'migration:run',
+        '-d',
+        resolve(productionBundle, 'dist/database/data-source.js'),
+      ],
+      options,
+    );
+    // AI modified: fail immediately if either command schedules recurring work, even for an unref'ed timer.
+    const runAdmin = (
+      command: 'admin-init' | 'admin-recover',
+      username: string,
+    ) =>
+      executeFile(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `globalThis.setInterval = () => { throw new Error('Unexpected polling worker'); };
+           await import(process.argv[1]);`,
+          resolve(productionBundle, 'dist/commands', command + '.js'),
+          username,
+        ],
+        options,
+      );
+    const initial = await runAdmin('admin-init', 'cli_admin');
+    expect(initial.stderr).toBe('');
+    expect(initial.stdout).toMatch(
+      /^Super admin initialized\.\nUsername: cli_admin\n/,
+    );
+    expect(initial.stdout.match(/Temporary Password/g)).toHaveLength(1);
+    const skipped = await runAdmin('admin-init', 'cli_admin');
+    expect(skipped.stdout).toContain('already initialized');
+    expect(skipped.stdout).not.toContain('Temporary Password');
+    const recovered = await runAdmin('admin-recover', 'cli_admin');
+    expect(recovered.stdout).toContain('all old sessions revoked');
+    expect(recovered.stdout.match(/Temporary Password/g)).toHaveLength(1);
+    await expect(runAdmin('admin-recover', 'missing')).rejects.toMatchObject({
+      code: 1,
+      stdout: '',
+      stderr: 'admin:recover failed: 指定的超级管理员账号不存在\n',
+    });
+  });
+
   it.each(['production', 'development'] as const)(
     'starts the %s ESM bundle and flushes its final SIGTERM log',
     async (mode) => {
@@ -485,6 +537,42 @@ describe('PostgreSQL foundation', () => {
       });
       expect(failure.stderr).not.toContain(configuration.database.password);
     }
+  });
+  it('bounds SIGINT shutdown if HTTP connections cannot drain', async () => {
+    const port = await availablePort();
+    // AI modified: hold the real Nest close hook open in a disposable child process.
+    await expect(
+      executeFile(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { Server } from 'node:http';
+           await import(process.argv[1]);
+           Server.prototype.close = function () { return this; };
+           process.kill(process.pid, 'SIGINT');`,
+          resolve(productionBundle, 'dist/main.js'),
+        ],
+        {
+          cwd: tmpdir(),
+          timeout: 10000,
+          env: {
+            ...deploymentVariables,
+            PORT: String(port),
+            SHUTDOWN_TIMEOUT_MS: '1000',
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: 1,
+      stdout: expect.stringContaining('shutdown_started'),
+      stderr:
+        JSON.stringify({
+          event: 'shutdown_timeout',
+          signal: 'SIGINT',
+          shutdownTimeoutMs: 1000,
+        }) + '\n',
+    });
   });
   it.each(['uncaughtException', 'unhandledRejection'] as const)(
     'logs and flushes %s before exiting with failure',

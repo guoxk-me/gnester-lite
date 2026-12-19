@@ -17,6 +17,20 @@ describe('AppSchemaValidationPipe', () => {
     ).resolves.toEqual({ name: 'alice' });
   });
 
+  it('retains the first message for each field, even for repeated nested issues', async () => {
+    const schema = z.object({
+      rows: z.array(z.string().min(3, '行内容过短').regex(/^ok/, '格式错误')),
+    });
+    await expect(
+      pipe.transform({ rows: ['x', 'y'] }, { type: 'body', schema }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      safeMessage: '请求参数校验未通过',
+      fieldErrors: { rows: '行内容过短' },
+    });
+  });
+
   it('passes through parameters without a schema unchanged', async () => {
     const raw = { anything: true };
     await expect(pipe.transform(raw, { type: 'body' })).resolves.toBe(raw);

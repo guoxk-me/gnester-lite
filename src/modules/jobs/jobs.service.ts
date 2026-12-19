@@ -1,7 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, LessThanOrEqual } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  LessThanOrEqual,
+  type Repository,
+} from 'typeorm';
 import { AppError } from '../../common/app-error.js';
 import { ERROR_CODES } from '../../common/error-codes.js';
+import { isPostgresError } from '../../common/postgres-error.js';
 import { cleanTableBefore } from '../../common/maintenance.js';
 import { asRecord, FieldValidator } from '../../common/request-parsers.js';
 import { getNextCronDate } from './cron.js';
@@ -23,23 +30,32 @@ type AuditJob = (
 
 @Injectable()
 export class JobsService {
-  constructor(@Inject(DataSource) private readonly database: DataSource) {}
+  constructor(
+    @InjectRepository(ScheduledJobEntity)
+    private readonly jobs: Repository<ScheduledJobEntity>,
+    @InjectRepository(ScheduledJobRunEntity)
+    private readonly runs: Repository<ScheduledJobRunEntity>,
+    @Inject(DataSource) private readonly database: DataSource,
+  ) {}
   listJobs() {
-    return this.database.manager.find(ScheduledJobEntity, {
+    return this.jobs.find({
       order: { code: 'ASC' },
     });
   }
   findDueJobs() {
-    return this.database.manager.find(ScheduledJobEntity, {
+    return this.jobs.find({
       where: { enabled: true, nextRunAt: LessThanOrEqual(new Date()) },
       order: { nextRunAt: 'ASC' },
     });
   }
-  private async findJob(manager: EntityManager, id: string, lock = false) {
-    const job = await manager.findOne(ScheduledJobEntity, {
-      where: { id },
-      ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
-    });
+  // AI modified: only the transaction that updates or claims a job may request its row lock.
+  private async findJob(id: string, manager?: EntityManager) {
+    const job = manager
+      ? await manager.findOne(ScheduledJobEntity, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        })
+      : await this.jobs.findOneBy({ id });
     if (!job)
       throw new AppError({
         status: 404,
@@ -49,25 +65,22 @@ export class JobsService {
     return job;
   }
   async listRuns(id: string, filters: RunFilters) {
-    await this.findJob(this.database.manager, id);
-    const [records, total] = await this.database.manager.findAndCount(
-      ScheduledJobRunEntity,
-      {
-        where: {
-          jobId: id,
-          ...(filters.status ? { status: filters.status } : {}),
-          ...(filters.triggerType ? { triggerType: filters.triggerType } : {}),
-        },
-        order: { startedAt: 'DESC', id: 'DESC' },
-        skip: (filters.page - 1) * filters.pageSize,
-        take: filters.pageSize,
+    await this.findJob(id);
+    const [records, total] = await this.runs.findAndCount({
+      where: {
+        jobId: id,
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.triggerType ? { triggerType: filters.triggerType } : {}),
       },
-    );
+      order: { startedAt: 'DESC', id: 'DESC' },
+      skip: (filters.page - 1) * filters.pageSize,
+      take: filters.pageSize,
+    });
     return { records, total };
   }
   updateJob(id: string, input: unknown, audit: AuditJob) {
     return this.database.transaction(async (manager) => {
-      const job = await this.findJob(manager, id, true);
+      const job = await this.findJob(id, manager);
       const body = asRecord(input);
       const fields = new FieldValidator();
       if (
@@ -182,7 +195,7 @@ export class JobsService {
         });
       }
       const claimed = await runner.manager.transaction(async (manager) => {
-        const job = await this.findJob(manager, id, true);
+        const job = await this.findJob(id, manager);
         if (
           due &&
           (!job.enabled ||
@@ -254,9 +267,8 @@ export class JobsService {
         run.status = 'failure';
         run.errorMessage =
           Date.now() >= deadline ||
-          (error instanceof Error &&
-            (('code' in error && error.code === '57014') ||
-              error.message === 'DEADLINE'))
+          isPostgresError(error, 'queryCanceled') ||
+          (error instanceof Error && error.message === 'DEADLINE')
             ? 'TIMEOUT'
             : 'CLEANUP_FAILED';
       } finally {

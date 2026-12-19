@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 import type { MongoAbility } from '@casl/ability';
 
 export const SUPER_ADMIN_ROLE_CODE = 'super_admin';
@@ -126,16 +127,11 @@ export interface RoleRecord {
   readonly updatedAt: string;
 }
 
-export interface RoleListQuery {
+export interface RoleListQuery extends Pagination {
   readonly keyword?: string;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface RoleListResult {
-  readonly records: readonly RoleRecord[];
-  readonly total: number;
-}
+export type RoleListResult = Page<RoleRecord>;
 
 export interface CreateRoleInput {
   readonly dataScope?: DataScope;
@@ -150,6 +146,6 @@ export interface UpdateRoleInput {
   readonly dataScope?: DataScope;
   readonly customDeptIds?: readonly string[];
   readonly name: string;
-  readonly description: string;
-  readonly permissions: readonly PermissionGrant[];
+  readonly description?: string;
+  readonly permissions?: readonly PermissionGrant[];
 }

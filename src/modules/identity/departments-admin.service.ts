@@ -220,11 +220,7 @@ export class DepartmentsAdminService {
       new Set(input.userIds.map((id) => id.trim()).filter(Boolean)),
     );
     if (!uniqueIds.length || uniqueIds.length > 100) {
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '请选择 1 至 100 名成员进行部门调整',
-      });
+      throw AppError.validation('请选择 1 至 100 名成员进行部门调整');
     }
 
     const { updatedCount, targetDepartment } =

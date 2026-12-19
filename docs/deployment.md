@@ -30,7 +30,9 @@ curl -fsS http://127.0.0.1:3001/health/ready
 
 启用认证器前，使用 `openssl rand -hex 32` 生成部署专用的 `AUTHENTICATOR_KEY` 并写入受保护的环境配置。所有后端实例使用同一密钥，恢复数据库时同时恢复该密钥。直接替换密钥会使已绑定的认证器无法校验。
 
-用户在个人中心的「账号安全」重新验证当前密码后，可绑定认证器并保存一次性恢复码。已绑定的账号生成新恢复码或解绑时还需要输入新的六位验证码。找回密码会一次性消耗恢复码、解绑认证器并撤销全部会话。管理员发放临时密码时会撤销该账号的全部会话。已绑定认证器的账号仍须通过动态码登录，也可以凭此前保存的恢复码自助找回；未绑定认证器的账号在管理员重置后旧恢复码失效。受控终端执行超级管理员恢复会解除认证器绑定并清除恢复码。
+默认部署的 Gvueter Lite 使用真实接口。已绑定认证器的用户输入账号和密码后，按提示输入六位动态码。持有一次性恢复码的用户可以在登录页选择「忘记密码？」→「使用一次性恢复码」。Mock 演示不提供恢复码入口。
+
+绑定、解绑和生成恢复码可在完整版 Gvueter 的个人中心「账号安全」中完成。绑定时需要验证当前密码并保存一次性恢复码。已绑定的账号生成新恢复码或解绑时还需要输入新的六位验证码。找回密码会一次性消耗恢复码、解绑认证器并撤销全部会话。管理员发放临时密码时会撤销该账号的全部会话。已绑定认证器的账号仍须通过动态码登录，也可以凭此前保存的恢复码自助找回；未绑定认证器的账号在管理员重置后旧恢复码失效。受控终端执行超级管理员恢复会解除认证器绑定并清除恢复码。
 
 ## HTTPS、Cookie 与实时通知
 
@@ -72,18 +74,21 @@ server {
 
 生产镜像读取注入的环境变量与 `config/default.yaml`。Compose 使用宿主机的 `.env` 做变量替换。额外变量需在服务的 environment 中传入。
 
-| 分组        | 参数                                                                                                        | 生产栈用法                                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 数据库凭据  | DATABASE_NAME、DATABASE_USERNAME、DATABASE_PASSWORD                                                         | Compose 必填，密码由部署方生成和保管                                                             |
-| 数据库连接  | DATABASE_HOST、DATABASE_PORT、DATABASE_SSL                                                                  | 栈内 postgres:5432，SSL 默认 false。使用外置数据库时按证书和网络设置覆盖                         |
-| HTTP        | NODE_ENV、HOST、PORT、WEB_PORT                                                                              | 镜像 production、容器 0.0.0.0:3000。WEB_PORT 为前端映射端口，本指南限定回环地址                  |
-| 会话与退出  | COOKIE_SECURE、TRUST_PROXY、SHUTDOWN_TIMEOUT_MS                                                             | HTTPS 使用 true；单一可信代理使用 1；默认退出期限 10000 ms                                       |
-| 日志        | LOG_LEVEL、LOG_FORMAT                                                                                       | 生产默认 info、json。日常通过容器日志读取                                                        |
-| 限流        | RATE_LIMIT_ENABLED、RATE_LIMIT_WINDOW_MS、RATE_LIMIT_LOGIN_MAX、RATE_LIMIT_UPLOAD_MAX、RATE_LIMIT_WRITE_MAX | 生产默认开启；窗口 60000 ms，登录、上传、写入默认上限分别为 20、30、120                          |
-| 文件        | STORAGE_DRIVER、STORAGE_LOCAL_DIR、STORAGE_MAX_FILE_SIZE_MB                                                 | 默认 local，Compose 持久卷挂到 /app/uploads，默认上限 10 MiB。调整上限时同步核对代理的请求体限制 |
-| 对象存储    | STORAGE_S3_REGION、STORAGE_S3_BUCKET、STORAGE_S3_ACCESS_KEY_ID、STORAGE_S3_SECRET_ACCESS_KEY                | 选择 s3 时配置访问区域、桶和凭据，通过部署环境注入                                               |
-| S3 兼容服务 | STORAGE_S3_ENDPOINT、STORAGE_S3_FORCE_PATH_STYLE                                                            | 可选。MinIO 等服务可指定 endpoint 和路径风格                                                     |
-| 前端构建    | VITE_API_MODE                                                                                               | 生产 Compose 构建时设为 real，通过同源 /api 访问后端                                             |
+| 分组        | 参数                                                                                                        | 生产栈用法                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 数据库凭据  | DATABASE_NAME、DATABASE_USERNAME、DATABASE_PASSWORD                                                         | Compose 必填，密码由部署方生成和保管                                                              |
+| 数据库连接  | DATABASE_HOST、DATABASE_PORT、DATABASE_SSL                                                                  | 栈内 postgres:5432，SSL 默认 false。使用外置数据库时按证书和网络设置覆盖                          |
+| HTTP        | NODE_ENV、HOST、PORT、WEB_PORT                                                                              | 镜像 production、容器 0.0.0.0:3000。WEB_PORT 为前端映射端口，本指南限定回环地址                   |
+| 会话与退出  | COOKIE_SECURE、TRUST_PROXY、SHUTDOWN_TIMEOUT_MS                                                             | HTTPS 使用 true；单一可信代理使用 1；默认退出期限 10000 ms                                        |
+| 日志        | LOG_LEVEL、LOG_FORMAT                                                                                       | 生产默认 info、json。日常通过容器日志读取                                                         |
+| 扩展        | APP_EXTENSIONS                                                                                              | 默认沿用 YAML 的 `all`。Lite 前端可用 `none`，或填写逗号分隔的[扩展清单](reference.md#选择扩展)。 |
+| 限流        | RATE_LIMIT_ENABLED、RATE_LIMIT_WINDOW_MS、RATE_LIMIT_LOGIN_MAX、RATE_LIMIT_UPLOAD_MAX、RATE_LIMIT_WRITE_MAX | 生产默认开启；窗口 60000 ms，登录、上传、写入默认上限分别为 20、30、120                           |
+| 文件        | STORAGE_DRIVER、STORAGE_LOCAL_DIR、STORAGE_MAX_FILE_SIZE_MB                                                 | 默认 local，Compose 持久卷挂到 /app/uploads，默认上限 10 MiB。调整上限时同步核对代理的请求体限制  |
+| 对象存储    | STORAGE_S3_REGION、STORAGE_S3_BUCKET、STORAGE_S3_ACCESS_KEY_ID、STORAGE_S3_SECRET_ACCESS_KEY                | 选择 s3 时配置访问区域、桶和凭据，通过部署环境注入                                                |
+| S3 兼容服务 | STORAGE_S3_ENDPOINT、STORAGE_S3_FORCE_PATH_STYLE                                                            | 可选。MinIO 等服务可指定 endpoint 和路径风格                                                      |
+| 前端构建    | VITE_API_MODE                                                                                               | 生产 Compose 构建时设为 real，通过同源 /api 访问后端                                              |
+
+切换扩展时请让全部后端实例使用相同的清单。关闭 `jobs` 会同时移除任务接口和轮询器，需另行安排过期记录清理。关闭 `tasks` 会暂停导出队列的处理与维护。仅想停用自动调度时保留 `jobs` 并设置 `SCHEDULER_ENABLED=false`。所有模式共用数据库迁移和备份流程。
 
 ## 备份、演练与维护
 

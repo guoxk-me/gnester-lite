@@ -1,4 +1,4 @@
-import type { ErrorCode } from './error-codes.js';
+import { ERROR_CODES, type ErrorCode } from './error-codes.js';
 import { HttpException } from '@nestjs/common';
 
 export interface AppErrorOptions {
@@ -13,6 +13,22 @@ export class AppError extends HttpException {
   readonly code: ErrorCode;
   readonly safeMessage: string;
   readonly fieldErrors?: Readonly<Record<string, string>>;
+
+  // AI modified: validation failures share a status and code. Domain conflicts keep their own status.
+  static validation(
+    message: string,
+    fieldErrors?: AppErrorOptions['fieldErrors'],
+  ) {
+    return new AppError({
+      status: 400,
+      code: ERROR_CODES.VALIDATION_FAILED,
+      message,
+      fieldErrors:
+        fieldErrors && Object.keys(fieldErrors).length
+          ? fieldErrors
+          : undefined,
+    });
+  }
 
   constructor(options: AppErrorOptions) {
     super(

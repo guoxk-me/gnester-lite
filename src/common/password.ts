@@ -62,6 +62,9 @@ export async function verifyPassword(
   return timingSafeEqual(actual, expected);
 }
 
+// AI modified: CLI and dashboard password resets share the same expiry policy.
+export const TEMP_PASSWORD_TTL_MS = 24 * 60 * 60 * 1000;
+
 const TEMP_ALPHABET =
   'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 

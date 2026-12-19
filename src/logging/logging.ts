@@ -2,10 +2,11 @@ import { once } from 'node:events';
 import { format } from 'node:util';
 import pino, { type DestinationStream, type Logger as Pino } from 'pino';
 import { Logger, PinoLogger, type Params } from 'nestjs-pino';
-import type {
-  HttpConfiguration,
-  LoggingConfiguration,
-  RuntimeMode,
+import {
+  ConfigurationError,
+  type HttpConfiguration,
+  type LoggingConfiguration,
+  type RuntimeMode,
 } from '../config/configuration.js';
 import { logProtection } from './log-protection.js';
 
@@ -51,7 +52,54 @@ export function loggingOptions(
   };
 }
 
+// AI modified: report failures synchronously even when configuration or the log transport could not start.
+export function reportBootstrapError(
+  error: unknown,
+  event: 'startup_failed' | 'shutdown_failed',
+): void {
+  const fallback = pino(
+    loggingOptions({ level: 'info', format: 'json' }, 'production'),
+    pino.destination({ dest: 2, sync: true }),
+  );
+  fallback.error(
+    {
+      event,
+      err: {
+        name: error instanceof Error ? error.constructor.name : 'Error',
+        stack: error instanceof Error ? error.stack : undefined,
+        message:
+          error instanceof ConfigurationError
+            ? error.message
+            : 'Application lifecycle failure',
+      },
+      configurationField:
+        error instanceof ConfigurationError ? error.field : undefined,
+    },
+    event === 'startup_failed'
+      ? 'Application startup failed'
+      : 'Application shutdown failed',
+  );
+}
+
 export class LoggingRuntime {
+  // AI modified: prepare the shared logger before Nest starts constructing providers.
+  static async start(
+    configuration: HttpConfiguration,
+  ): Promise<LoggingRuntime> {
+    const logging = new LoggingRuntime(configuration);
+    try {
+      await logging.ready();
+      return logging;
+    } catch (error) {
+      await logging
+        .close()
+        .catch((failure: unknown) =>
+          reportBootstrapError(failure, 'shutdown_failed'),
+        );
+      throw error;
+    }
+  }
+
   readonly params: Params;
   readonly logger: Logger;
   readonly root: Pino;

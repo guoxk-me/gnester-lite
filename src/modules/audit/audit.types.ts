@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 export const AUDIT_ACTIONS = [
   'admin.job_updated',
   'admin.job_triggered',
@@ -71,7 +72,7 @@ export interface RecordAuditLogInput {
   readonly detail?: Record<string, unknown>;
 }
 
-export interface AuditLogListQuery {
+export interface AuditLogListQuery extends Pagination {
   readonly actorIds?: readonly string[];
   readonly reason?: string;
   readonly ipAddress?: string;
@@ -82,11 +83,6 @@ export interface AuditLogListQuery {
   readonly status?: AuditStatus;
   readonly dateFrom?: string;
   readonly dateTo?: string;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface AuditLogListResult {
-  readonly records: readonly AuditLogRecord[];
-  readonly total: number;
-}
+export type AuditLogListResult = Page<AuditLogRecord>;

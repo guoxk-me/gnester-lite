@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { DataSourceOptions } from 'typeorm';
 import type { DatabaseConfiguration } from '../config/configuration.js';
-import { BackgroundTaskEntity } from '../modules/jobs/background-task.entity.js';
+import { BackgroundTaskEntity } from '../modules/tasks/background-task.entity.js';
 import { ScheduledJobEntity } from '../modules/jobs/scheduled-job.entity.js';
 import { ScheduledJobRunEntity } from '../modules/jobs/scheduled-job-run.entity.js';
 import { CompletedWrite } from '../common/completed-write.entity.js';
@@ -18,10 +18,12 @@ import { SystemSettingEntity } from '../modules/settings/system-setting.entity.j
 import { AccountFactor } from '../modules/identity/account-factor.entity.js';
 import { UserEntity } from '../modules/users/user.entity.js';
 
-// AI modified: options assembly is pure; entry points own reading and validating configuration.
+type PostgresOptions = Extract<DataSourceOptions, { type: 'postgres' }>;
+
+// AI modified: keep connection options explicit so only the reviewed settings reach TypeORM.
 export function configureDatabase(
   database: DatabaseConfiguration,
-): Extract<DataSourceOptions, { type: 'postgres' }> {
+): PostgresOptions {
   return {
     type: 'postgres',
     host: database.host,
@@ -30,6 +32,21 @@ export function configureDatabase(
     password: database.password,
     database: database.name,
     ssl: database.ssl,
+    synchronize: false,
+    migrationsRun: false,
+    logging: false,
+    connectTimeoutMS: 5000,
+    extra: {
+      max: 20,
+      idleTimeoutMillis: 30_000,
+    },
+    ...databaseSchema(),
+  };
+}
+
+// AI modified: each entry gets a fresh entity list, including the CLI that runs without Nest modules.
+function databaseSchema() {
+  return {
     entities: [
       BackgroundTaskEntity,
       ScheduledJobEntity,
@@ -49,13 +66,5 @@ export function configureDatabase(
       UserNotificationEntity,
     ],
     migrations: [fileURLToPath(new URL('./migrations/*.js', import.meta.url))],
-    synchronize: false,
-    migrationsRun: false,
-    logging: false,
-    connectTimeoutMS: 5000,
-    extra: {
-      max: 20,
-      idleTimeoutMillis: 30_000,
-    },
   };
 }

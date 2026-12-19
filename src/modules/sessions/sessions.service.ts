@@ -1,7 +1,8 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { generateOpaqueToken, hashToken } from '../../common/tokens.js';
 import { SessionEntity } from './session.entity.js';
 import {
@@ -29,10 +30,14 @@ function toSessionRecord(entity: SessionEntity): SessionRecord {
 
 @Injectable()
 export class SessionsService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectRepository(SessionEntity)
+    private readonly sessions: Repository<SessionEntity>,
+  ) {}
 
+  // AI modified: session revocations must roll back with the account change that triggered them.
   private repo(manager?: EntityManager): Repository<SessionEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(SessionEntity);
+    return manager?.getRepository(SessionEntity) ?? this.sessions;
   }
 
   countActiveSessions(manager: EntityManager): Promise<number> {

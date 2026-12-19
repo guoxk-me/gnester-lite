@@ -1,5 +1,5 @@
 import { AppError } from './app-error.js';
-import { ERROR_CODES } from './error-codes.js';
+import type { Pagination } from './pagination.js';
 
 // AI modified: keep each endpoint's default and upper bound when sharing pagination.
 export function parsePositiveInt(
@@ -24,7 +24,7 @@ export function parsePagination(
     maxPage = 10_000,
     safeInteger = false,
   } = {},
-) {
+): Pagination {
   return {
     page: parsePositiveInt(query.page, 1, maxPage, safeInteger),
     pageSize: parsePositiveInt(
@@ -82,11 +82,6 @@ export class FieldValidator {
   readonly errors: Record<string, string> = {};
   assertValid(message: string) {
     if (Object.keys(this.errors).length)
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message,
-        fieldErrors: this.errors,
-      });
+      throw AppError.validation(message, this.errors);
   }
 }

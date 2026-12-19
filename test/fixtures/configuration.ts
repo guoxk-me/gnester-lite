@@ -8,6 +8,8 @@ export function testConfiguration(databaseName = 'gnester_lite_http_test') {
     rootDirectory: fileURLToPath(new URL('../../', import.meta.url)),
     variables: {
       NODE_ENV: 'test',
+      // AI modified: the contract suite covers all features even when local defaults select core.
+      APP_EXTENSIONS: 'all',
       AUTHENTICATOR_KEY: '01'.repeat(32),
       HOST: '127.0.0.1',
       PORT: '3000',

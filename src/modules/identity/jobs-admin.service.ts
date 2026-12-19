@@ -5,8 +5,8 @@ import {
   Logger,
   type OnModuleInit,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { HttpConfiguration } from '../../config/configuration.js';
+import { getConfigToken, type ConfigType } from '@nestjs/config';
+import type { schedulerConfig } from '../../config/scheduler.config.js';
 import { AuditService } from '../audit/audit.service.js';
 import { JobsService } from '../jobs/jobs.service.js';
 import type { AuthenticatedRequest } from './identity.types.js';
@@ -23,12 +23,11 @@ export class JobsAdminService
   constructor(
     @Inject(JobsService) private readonly jobs: JobsService,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(ConfigService)
-    private readonly config: ConfigService<HttpConfiguration, true>,
+    @Inject(getConfigToken('scheduler'))
+    private readonly scheduler: ConfigType<typeof schedulerConfig>,
   ) {}
   onModuleInit() {
-    const policy = this.config.get('scheduler', { infer: true });
-    if (!policy.enabled) return;
+    if (!this.scheduler.enabled) return;
     this.timer = setInterval(() => {
       if (!this.poll && !this.stopping)
         this.poll = this.tick()
@@ -36,7 +35,7 @@ export class JobsAdminService
           .finally(() => {
             this.poll = undefined;
           });
-    }, policy.pollIntervalMs);
+    }, this.scheduler.pollIntervalMs);
     this.timer.unref();
   }
   private async tick() {

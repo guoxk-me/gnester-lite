@@ -1,10 +1,12 @@
+import type { Pagination } from '../../common/pagination.js';
 import { AccountSecurityService } from './account-security.service.js';
-import { ERROR_CODES } from '../../common/error-codes.js';
 import { CompletedWrite } from '../../common/completed-write.entity.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { DataSource, type EntityManager } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import {
   hashPassword,
   validatePasswordPolicy,
@@ -40,6 +42,8 @@ import type {
 @Injectable()
 export class AuthSessionService {
   constructor(
+    @InjectRepository(CompletedWrite)
+    private readonly completedWrites: Repository<CompletedWrite>,
     @Inject(AccountSecurityService)
     private readonly accountSecurity: AccountSecurityService,
     @Inject(DataSource) private readonly dataSource: DataSource,
@@ -60,9 +64,7 @@ export class AuthSessionService {
     operation: string,
     operationId: string,
   ): Promise<boolean> {
-    return this.dataSource
-      .getRepository(CompletedWrite)
-      .existsBy({ accountId, operation, operationId });
+    return this.completedWrites.existsBy({ accountId, operation, operationId });
   }
 
   toSessionPayload(
@@ -231,11 +233,7 @@ export class AuthSessionService {
     userAgent: string,
   ) {
     if (typeof password !== 'string' || !password) {
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '请输入当前密码',
-      });
+      throw AppError.validation('请输入当前密码');
     }
     const security = await this.settings.security();
     const refusal = await this.dataSource.transaction(async (manager) => {
@@ -649,7 +647,7 @@ export class AuthSessionService {
 
   async listOwnActivity(
     principal: AuthenticatedPrincipal,
-    query: { readonly page: number; readonly pageSize: number },
+    query: Pagination,
   ): Promise<AuditLogListResult> {
     return this.audit.listLogs({
       actorUserId: principal.user.id,

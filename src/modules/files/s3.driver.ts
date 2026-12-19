@@ -3,10 +3,11 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
-  type S3Client,
+  S3Client,
 } from '@aws-sdk/client-s3';
 import { Readable } from 'node:stream';
 import { AppError } from '../../common/app-error.js';
+import type { S3StorageConfiguration } from '../../config/configuration.js';
 import type { StorageDriver } from './files.types.js';
 
 export class S3StorageDriver implements StorageDriver {
@@ -15,6 +16,23 @@ export class S3StorageDriver implements StorageDriver {
     private readonly client: S3Client,
     private readonly bucket: string,
   ) {}
+
+  static connect(connection: S3StorageConfiguration) {
+    const client = new S3Client({
+      credentials: {
+        accessKeyId: connection.accessKeyId,
+        secretAccessKey: connection.secretAccessKey,
+      },
+      region: connection.region,
+      endpoint: connection.endpoint,
+      forcePathStyle: connection.forcePathStyle,
+    });
+    return new S3StorageDriver(client, connection.bucket);
+  }
+
+  close() {
+    this.client.destroy();
+  }
 
   async put(key: string, buffer: Buffer, mimeType: string): Promise<void> {
     await this.client.send(

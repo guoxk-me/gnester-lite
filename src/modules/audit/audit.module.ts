@@ -1,8 +1,13 @@
 import { Module } from '@nestjs/common';
-import { AuditService } from './audit.service.js';
+import { AuditDataModule } from './audit-data.module.js';
+import { IdentityModule } from '../identity/identity.module.js';
+import { AuditAdminService } from '../identity/audit-admin.service.js';
+import { AuditLogsController } from './audit-logs.controller.js';
 
 @Module({
-  providers: [AuditService],
-  exports: [AuditService],
+  imports: [AuditDataModule, IdentityModule],
+  controllers: [AuditLogsController],
+  providers: [AuditAdminService],
+  exports: [AuditAdminService],
 })
 export class AuditModule {}

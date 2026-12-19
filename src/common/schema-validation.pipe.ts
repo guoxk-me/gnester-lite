@@ -7,6 +7,7 @@ import {
   type StandardSchemaValidationPipeOptions,
 } from '@nestjs/common';
 import { AppError } from './app-error.js';
+import { FieldValidator } from './request-parsers.js';
 import { ERROR_CODES } from './error-codes.js';
 
 type ValidationSchema = NonNullable<ArgumentMetadata['schema']>;
@@ -15,21 +16,20 @@ type ValidationIssues = Parameters<
 >[0];
 
 const DEFAULT_VALIDATION_MESSAGE = '请求参数校验未通过';
-const schemaMessages = new WeakMap<ValidationSchema, string>();
+// AI modified: a field summary can preserve a separate error for an invalid request body.
+type ValidationMessage = string | ((error: AppError) => string);
+const schemaMessages = new WeakMap<ValidationSchema, ValidationMessage>();
 
 export function withValidationMessage<T extends ValidationSchema>(
   schema: T,
-  message: string,
+  message: ValidationMessage,
 ): T {
   schemaMessages.set(schema, message);
   return schema;
 }
 
-export function buildValidationAppError(
-  issues: ValidationIssues,
-  customMessage?: string,
-): AppError {
-  const fieldErrors: Record<string, string> = {};
+function requestValidationError(issues: ValidationIssues): AppError {
+  const fields = new FieldValidator();
   for (const issue of issues) {
     const first = issue.path?.[0];
     const key =
@@ -38,21 +38,15 @@ export function buildValidationAppError(
         : first !== undefined
           ? String(first)
           : '';
-    if (key && !fieldErrors[key]) {
-      fieldErrors[key] = issue.message;
+    if (key && !Object.hasOwn(fields.errors, key)) {
+      fields.errors[key] = issue.message;
     }
   }
-  const hasFields = Object.keys(fieldErrors).length > 0;
   const fallbackMessage =
-    !customMessage && issues.length === 1 && issues[0]?.message
+    issues.length === 1 && issues[0]?.message
       ? issues[0].message
       : DEFAULT_VALIDATION_MESSAGE;
-  return new AppError({
-    status: 400,
-    code: ERROR_CODES.VALIDATION_FAILED,
-    message: customMessage ?? fallbackMessage,
-    ...(hasFields ? { fieldErrors } : {}),
-  });
+  return AppError.validation(fallbackMessage, fields.errors);
 }
 
 @Injectable()
@@ -60,7 +54,7 @@ export class AppSchemaValidationPipe extends StandardSchemaValidationPipe {
   constructor(@Optional() private readonly boundSchema?: ValidationSchema) {
     super({
       transform: true,
-      exceptionFactory: (issues) => buildValidationAppError(issues),
+      exceptionFactory: requestValidationError,
     });
   }
 
@@ -74,17 +68,18 @@ export class AppSchemaValidationPipe extends StandardSchemaValidationPipe {
     } catch (error) {
       if (
         error instanceof AppError &&
+        error.getStatus() === 400 &&
         error.code === ERROR_CODES.VALIDATION_FAILED &&
         schema
       ) {
         const customMessage = schemaMessages.get(schema);
         if (customMessage) {
-          throw new AppError({
-            status: error.getStatus(),
-            code: error.code,
-            message: customMessage,
-            fieldErrors: error.fieldErrors,
-          });
+          throw AppError.validation(
+            typeof customMessage === 'string'
+              ? customMessage
+              : customMessage(error),
+            error.fieldErrors,
+          );
         }
       }
       throw error;
@@ -96,6 +91,12 @@ export class AppSchemaValidationPipe extends StandardSchemaValidationPipe {
  * Binds a Standard Schema to a route parameter via NestJS 12's
  * StandardSchemaValidationPipe while preserving explicit @ApiBody() DTOs.
  */
-export function schemaPipe(schema: ValidationSchema): PipeTransform {
+// AI modified: scoped updates run this pipe after the visibility check and use the inferred output.
+export function schemaPipe<Schema extends ValidationSchema>(
+  schema: Schema,
+): PipeTransform<
+  unknown,
+  Promise<NonNullable<Schema['~standard']['types']>['output']>
+> {
   return new AppSchemaValidationPipe(schema);
 }

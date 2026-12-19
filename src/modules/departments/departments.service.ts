@@ -1,7 +1,9 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
+import { isPostgresError } from '../../common/postgres-error.js';
 import { isUuid } from '../../common/request-parsers.js';
 import { DepartmentEntity } from './department.entity.js';
 import type {
@@ -29,25 +31,19 @@ function toRecord(entity: DepartmentEntity): DepartmentRecord {
   };
 }
 
-function isPgUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: string }).code === '23505'
-  );
-}
-
 @Injectable()
 export class DepartmentsService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectRepository(DepartmentEntity)
+    private readonly departments: Repository<DepartmentEntity>,
+  ) {}
 
   countDepartments(manager: EntityManager): Promise<number> {
-    return this.repo(manager).count();
+    return manager.count(DepartmentEntity);
   }
 
   private repo(manager?: EntityManager): Repository<DepartmentEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(DepartmentEntity);
+    return manager?.getRepository(DepartmentEntity) ?? this.departments;
   }
 
   async idForCode(code: string, manager?: EntityManager) {
@@ -198,7 +194,7 @@ export class DepartmentsService {
       const saved = await repository.save(entity);
       return toRecord(saved);
     } catch (error) {
-      if (isPgUniqueViolation(error)) {
+      if (isPostgresError(error, 'uniqueViolation', 'UQ_departments_code')) {
         throw new AppError({
           status: 409,
           code: ERROR_CODES.DEPARTMENT_CODE_EXISTS,

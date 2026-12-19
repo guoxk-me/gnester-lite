@@ -1,4 +1,3 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
 import { type ResolvedDataScope } from './data-scope.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../common/app-error.js';
@@ -57,10 +56,6 @@ export class DataScopeService {
       (await this.departments.findByIds(input.customDeptIds ?? [])).size !==
         input.customDeptIds?.length
     )
-      throw new AppError({
-        status: 400,
-        code: ERROR_CODES.VALIDATION_FAILED,
-        message: '所选部门已失效',
-      });
+      throw AppError.validation('所选部门已失效');
   }
 }

@@ -1,7 +1,9 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
+import { isPostgresError } from '../../common/postgres-error.js';
 import { escapeLikePattern, isUuid } from '../../common/request-parsers.js';
 import { UserEntity } from './user.entity.js';
 import type {
@@ -43,14 +45,17 @@ function toUserAuthRecord(entity: UserEntity): UserAuthRecord {
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
+  ) {}
 
   countUsers(manager: EntityManager): Promise<number> {
-    return this.repo(manager).count();
+    return manager.count(UserEntity);
   }
 
   private repo(manager?: EntityManager): Repository<UserEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(UserEntity);
+    return manager?.getRepository(UserEntity) ?? this.users;
   }
 
   async findById(
@@ -172,18 +177,6 @@ export class UsersService {
   ): Promise<UserRecord> {
     const repository = this.repo(manager);
     const username = input.username.trim();
-    const conflict = await repository
-      .createQueryBuilder('user')
-      .where('LOWER(user.username) = LOWER(:username)', { username })
-      .getOne();
-    if (conflict) {
-      throw new AppError({
-        status: 409,
-        code: ERROR_CODES.USERNAME_CONFLICT,
-        message: '用户名已存在',
-        fieldErrors: { username: '用户名已存在' },
-      });
-    }
     const entity = repository.create({
       username,
       displayName: input.displayName.trim(),
@@ -195,8 +188,23 @@ export class UsersService {
       mustChangePassword: input.mustChangePassword,
       tempPasswordExpiresAt: input.tempPasswordExpiresAt,
     });
-    const saved = await repository.save(entity);
-    return toUserRecord(saved);
+    // AI modified: the unique indexes also cover two requests racing to register the same username.
+    try {
+      return toUserRecord(await repository.save(entity));
+    } catch (error) {
+      if (
+        isPostgresError(error, 'uniqueViolation', 'UQ_users_username') ||
+        isPostgresError(error, 'uniqueViolation', 'IDX_users_username_lower')
+      ) {
+        throw new AppError({
+          status: 409,
+          code: ERROR_CODES.USERNAME_CONFLICT,
+          message: '用户名已存在',
+          fieldErrors: { username: '用户名已存在' },
+        });
+      }
+      throw error;
+    }
   }
 
   async updateUser(
@@ -251,25 +259,25 @@ export class UsersService {
     manager?: EntityManager,
   ): Promise<UserRecord> {
     const repository = this.repo(manager);
-    const entity = await repository.findOne({ where: { id } });
-    if (!entity) {
+    // AI modified: a profile edit must never restore credentials or roles read before a concurrent reset.
+    await repository.update(id, {
+      displayName: input.displayName.trim(),
+      email: input.email?.trim() || null,
+      ...(input.avatarUrl !== undefined && { avatarUrl: input.avatarUrl }),
+    });
+    const user = await repository.findOneBy({ id });
+    if (!user) {
       throw new AppError({
         status: 404,
         code: ERROR_CODES.USER_NOT_FOUND,
         message: '用户不存在',
       });
     }
-    entity.displayName = input.displayName.trim();
-    entity.email = input.email ? input.email.trim() : null;
-    if (input.avatarUrl !== undefined) {
-      entity.avatarUrl = input.avatarUrl;
-    }
-    const saved = await repository.save(entity);
-    return toUserRecord(saved);
+    return toUserRecord(user);
   }
 
   async deleteUser(id: string, manager: EntityManager): Promise<void> {
-    const result = await this.repo(manager).delete({ id });
+    const result = await manager.delete(UserEntity, { id });
     if (!result.affected) {
       throw new AppError({
         status: 404,
@@ -302,6 +310,16 @@ export class UsersService {
     return result.affected ?? 0;
   }
 
+  async countUsersByRole() {
+    const counts = await this.users
+      .createQueryBuilder('member')
+      .select('member.role_id', 'roleId')
+      .addSelect('COUNT(*)::int', 'count')
+      .groupBy('member.role_id')
+      .getRawMany<{ roleId: string; count: number }>();
+    return new Map(counts.map(({ roleId, count }) => [roleId, count]));
+  }
+
   async countByDepartmentIds(
     manager?: EntityManager,
   ): Promise<Map<string, number>> {
@@ -320,7 +338,7 @@ export class UsersService {
   }
 
   async listDepartmentMemberIds(ids: readonly string[]) {
-    const users = await this.repo()
+    const users = await this.users
       .createQueryBuilder('member')
       .select('member.id', 'id')
       .where('member.department_id=ANY(:ids)', { ids })

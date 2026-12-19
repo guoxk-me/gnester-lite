@@ -1,3 +1,9 @@
+import { Test } from '@nestjs/testing';
+import { getConfigToken } from '@nestjs/config';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { StoredFileEntity } from './stored-file.entity.js';
+import { FilesService } from './files.service.js';
 import { Readable } from 'node:stream';
 import {
   DeleteObjectCommand,
@@ -42,3 +48,69 @@ it('uses the configured bucket and streams the SDK response without buffering', 
     client.destroy();
   }
 });
+
+it.each([false, true])(
+  'honors the historical S3 bucket with local uploads (configured: %s)',
+  async (hasBucket) => {
+    const id = 'affadedd-b9b2-40d9-8940-610bf46327b5';
+    const file = {
+      id,
+      storageDriver: 's3',
+      storageKey: 'historical',
+      createdAt: new Date(),
+    };
+    const storage = {
+      driver: 'local',
+      localDir: 'uploads',
+      s3: hasBucket
+        ? {
+            bucket: 'history',
+            region: 'us-east-1',
+            accessKeyId: 'sample',
+            secretAccessKey: 'sample',
+            forcePathStyle: false,
+          }
+        : undefined,
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        FilesService,
+        { provide: DataSource, useValue: {} },
+        {
+          provide: getRepositoryToken(StoredFileEntity),
+          useValue: { findOne: async () => file },
+        },
+        { provide: getConfigToken('storage'), useValue: storage },
+      ],
+    }).compile();
+    const stream = Readable.from('old');
+    const send = vi
+      .spyOn(S3Client.prototype, 'send')
+      .mockImplementation(async () => ({ Body: stream }));
+    const destroy = vi.spyOn(S3Client.prototype, 'destroy');
+    try {
+      await module.init();
+      const files = module.get(FilesService);
+      expect(files.storageDriver).toBe('local');
+      if (hasBucket) {
+        expect((await files.getFileContent(id)).stream).toBe(stream);
+        expect(send.mock.calls[0]?.[0].input).toMatchObject({
+          Bucket: 'history',
+          Key: 'historical',
+        });
+      } else {
+        await expect(files.getFileContent(id)).rejects.toMatchObject({
+          status: 503,
+          code: 'FILE_STORAGE_UNAVAILABLE',
+        });
+        expect(send).not.toHaveBeenCalled();
+      }
+    } finally {
+      await module.close();
+      send.mockRestore();
+      const closed = destroy.mock.calls.length;
+      destroy.mockRestore();
+      expect(closed).toBe(hasBucket ? 1 : 0);
+    }
+  },
+);

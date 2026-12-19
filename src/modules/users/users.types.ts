@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 export interface UserRecord {
   readonly id: string;
   readonly username: string;
@@ -17,21 +18,16 @@ export interface UserAuthRecord extends UserRecord {
   readonly passwordHash: string;
 }
 
-export interface UserListQuery {
+export interface UserListQuery extends Pagination {
   readonly userIds?: readonly string[];
   readonly keyword?: string;
   readonly enabledOnly?: boolean;
   readonly roleId?: string;
   readonly departmentIds?: readonly string[];
   readonly unassignedOnly?: boolean;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface UserListResult {
-  readonly records: readonly UserRecord[];
-  readonly total: number;
-}
+export type UserListResult = Page<UserRecord>;
 
 export interface CreateUserInput {
   readonly username: string;

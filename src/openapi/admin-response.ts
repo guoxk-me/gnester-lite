@@ -1,5 +1,10 @@
 import { applyDecorators, type Type } from '@nestjs/common';
-import { ApiExtraModels, ApiResponse, getSchemaPath } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiQuery,
+  ApiResponse,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import type { ApiResponseSchemaHost } from '@nestjs/swagger';
 type SchemaObject = ApiResponseSchemaHost['schema'];
 
@@ -30,4 +35,20 @@ export function ApiData(
       },
     }),
   );
+}
+
+// AI modified: keep page names and types identical across the documented list endpoints.
+export function ApiPagination() {
+  return applyDecorators(
+    ApiQuery({ name: 'page', required: false, type: Number }),
+    ApiQuery({ name: 'pageSize', required: false, type: Number }),
+  );
+}
+
+export function ApiDeleted() {
+  return ApiData({
+    type: 'object',
+    required: ['deleted'],
+    properties: { deleted: { type: 'boolean' } },
+  });
 }

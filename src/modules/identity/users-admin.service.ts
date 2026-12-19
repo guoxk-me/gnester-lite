@@ -1,12 +1,13 @@
+import type { Page } from '../../common/pagination.js';
 import { AccountFactor } from './account-factor.entity.js';
 import { ERROR_CODES } from '../../common/error-codes.js';
 import { checkDepartment } from './data-scope.js';
-import { importRows, importText, importEnabled } from './batch-import.js';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { DataSource, type EntityManager, IsNull } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
 import {
+  TEMP_PASSWORD_TTL_MS,
   generateTemporaryPassword,
   hashPassword,
 } from '../../common/password.js';
@@ -19,19 +20,13 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import { UsersService } from '../users/users.service.js';
 import type { UserListQuery, UserRecord } from '../users/users.types.js';
 import type {
-  AdminSessionListItem,
-  AdminSessionListQuery,
-  AdminSessionListResult,
   AdminUserListItem,
   AuthenticatedPrincipal,
   CreateAdminUserResult,
-  InitAdminResult,
   ResetPasswordResult,
 } from './identity.types.js';
 import { DataScopeService } from './data-scope.service.js';
-import { NotificationsAdminService } from './notifications-admin.service.js';
-
-const TEMP_PASSWORD_TTL_MS = 24 * 60 * 60 * 1000;
+import { NotificationDeliveryService } from './notification-delivery.service.js';
 
 @Injectable()
 export class UsersAdminService {
@@ -39,8 +34,9 @@ export class UsersAdminService {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(AccessService) private readonly access: AccessService,
-    @Inject(NotificationsAdminService)
-    private readonly inbox: NotificationsAdminService,
+    @Optional()
+    @Inject(NotificationDeliveryService)
+    private readonly inbox: NotificationDeliveryService | undefined,
     @Inject(AuditService) private readonly audit: AuditService,
     @InjectPinoLogger(UsersAdminService.name)
     private readonly logger: PinoLogger,
@@ -49,106 +45,6 @@ export class UsersAdminService {
     private readonly departments: DepartmentsService,
     @Inject(DataSource) private readonly dataSource: DataSource,
   ) {}
-
-  async listAdminSessions(
-    principal: AuthenticatedPrincipal,
-    query: AdminSessionListQuery,
-  ): Promise<AdminSessionListResult> {
-    const activeSessions = await this.sessions.listActiveSessions();
-    if (!activeSessions.length) {
-      return { records: [], total: 0 };
-    }
-    const userMap = await this.users.findByIds(
-      activeSessions.map((session) => session.userId),
-    );
-    const roleMap = await this.access.findByIds(
-      Array.from(userMap.values(), (user) => user.roleId),
-    );
-
-    const enriched: AdminSessionListItem[] = [];
-    for (const session of activeSessions) {
-      const user = userMap.get(session.userId);
-      if (!user) continue;
-      const role = roleMap.get(user.roleId);
-      enriched.push({
-        id: session.id,
-        userId: user.id,
-        username: user.username,
-        displayName: user.displayName,
-        roleName: role?.name ?? '',
-        isSuperAdmin: role ? this.access.isSuperAdminRole(role) : false,
-        remember: session.remember,
-        current: session.id === principal.session.id,
-        userAgent: session.userAgent,
-        ipAddress: session.ipAddress,
-        lastActiveAt: session.lastActiveAt.toISOString(),
-        idleExpiresAt: session.idleExpiresAt.toISOString(),
-        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
-        createdAt: session.createdAt.toISOString(),
-      });
-    }
-
-    const keyword = query.keyword?.trim().toLowerCase() ?? '';
-    const filtered = keyword
-      ? enriched.filter(
-          (item) =>
-            item.username.toLowerCase().includes(keyword) ||
-            item.displayName.toLowerCase().includes(keyword) ||
-            item.ipAddress.toLowerCase().includes(keyword) ||
-            item.userAgent.toLowerCase().includes(keyword) ||
-            item.roleName.toLowerCase().includes(keyword),
-        )
-      : enriched;
-
-    const start = (query.page - 1) * query.pageSize;
-    return {
-      records: filtered.slice(start, start + query.pageSize),
-      total: filtered.length,
-    };
-  }
-
-  async revokeAdminSession(
-    principal: AuthenticatedPrincipal,
-    sessionId: string,
-  ): Promise<void> {
-    const existing = await this.sessions.findById(sessionId);
-    const revoked = await this.sessions.revokeAnyById(sessionId);
-    if (!revoked) {
-      throw new AppError({
-        status: 404,
-        code: ERROR_CODES.SESSION_NOT_FOUND,
-        message: '会话不存在或已失效',
-      });
-    }
-    if (existing && existing.userId !== principal.user.id) {
-      await this.inbox.sendSecurityNotification(
-        existing.userId,
-        '设备会话已被管理员下线',
-        `管理员 ${principal.user.displayName} 已将您的一个登录会话（IP: ${existing.ipAddress}）强制下线。如非预期操作，请及时修改密码。`,
-        '/notifications',
-      );
-    }
-    await this.audit.recordBestEffort({
-      actorUserId: principal.user.id,
-      actorUsername: principal.user.username,
-      actorDisplayName: principal.user.displayName,
-      action: 'admin.session_revoked',
-      targetType: 'session',
-      targetId: sessionId,
-      targetLabel: sessionId,
-      status: 'success',
-      ipAddress: principal.session.ipAddress,
-      userAgent: principal.session.userAgent,
-    });
-    this.logger.info(
-      {
-        event: 'admin.session_revoked',
-        actorUserId: principal.user.id,
-        sessionId,
-      },
-      'Admin revoked active session',
-    );
-  }
 
   private attachRoleAndDepartment(
     user: UserRecord,
@@ -172,7 +68,7 @@ export class UsersAdminService {
       readonly includeSubDepartments?: boolean;
     },
     actor?: AuthenticatedPrincipal,
-  ): Promise<{ records: readonly AdminUserListItem[]; total: number }> {
+  ): Promise<Page<AdminUserListItem>> {
     const scope = actor
       ? await this.dataScope.resolveDataScope(actor)
       : undefined;
@@ -221,68 +117,6 @@ export class UsersAdminService {
         : Promise.resolve(new Map<string, DepartmentRecord>()),
     ]);
     return this.attachRoleAndDepartment(user, roleMap, deptMap);
-  }
-
-  async importUsers(body: unknown, actor: AuthenticatedPrincipal) {
-    // AI modified: valid rows and their audit summary commit together; row conflicts use savepoints.
-    return this.dataSource.transaction(async (manager) => {
-      const report = await importRows(body, 'username', async (row) => {
-        const username = importText(row, 'username', 64);
-        const displayName = importText(row, 'displayName', 64);
-        const roleCode = importText(row, 'roleCode', 64);
-        const departmentCode = importText(row, 'departmentCode', 64, false);
-        const email = importText(row, 'email', 254, false);
-        if (
-          !/^[\p{L}\p{N}_.@-]+$/u.test(username) ||
-          (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-        )
-          throw new AppError({
-            status: 400,
-            code: ERROR_CODES.VALIDATION_FAILED,
-            message: '用户名或邮箱格式无效',
-          });
-        const roleId = await this.access.idForCode(roleCode, manager);
-        const departmentId = departmentCode
-          ? await this.departments.idForCode(departmentCode, manager)
-          : null;
-        if (!roleId || (departmentCode && !departmentId))
-          throw new AppError({
-            status: 400,
-            code: ERROR_CODES.INVALID_REFERENCE,
-            message: !roleId ? '角色编码不存在' : '部门编码不存在',
-          });
-        const issued = await this.createAdminUser(
-          {
-            username,
-            displayName,
-            roleId,
-            departmentId,
-            email: email || null,
-            enabled: importEnabled(row),
-          },
-          undefined,
-          manager,
-        );
-        // AI modified: temporary passwords are returned once to the creating admin, never copied into audit records.
-        return {
-          username,
-          temporaryPassword: issued.temporaryPassword,
-          tempPasswordExpiresAt: issued.user.tempPasswordExpiresAt!,
-        };
-      });
-      await this.audit.record(
-        {
-          actorUserId: actor.user.id,
-          actorUsername: actor.user.username,
-          action: 'users.batch_import',
-          status: 'success',
-          targetType: 'user',
-          detail: { created: report.created, failed: report.failed },
-        },
-        manager,
-      );
-      return report;
-    });
   }
 
   async createAdminUser(
@@ -583,7 +417,7 @@ export class UsersAdminService {
     });
 
     if (actor) {
-      await this.inbox.sendSecurityNotification(
+      await this.inbox?.sendSecurityNotification(
         target.id,
         '账号密码已被管理员重置',
         `管理员 ${actor.user.displayName} 已重置您的登录密码，所有历史会话已下线。请在 24 小时内使用临时密码登录并修改为新密码。`,
@@ -653,78 +487,6 @@ export class UsersAdminService {
         },
         manager,
       );
-    });
-  }
-
-  async initializeSuperAdmin(
-    username = 'admin',
-    displayName = '超级管理员',
-  ): Promise<InitAdminResult> {
-    const temporaryPassword = generateTemporaryPassword();
-    const passwordHash = await hashPassword(temporaryPassword);
-    const expiresAt = new Date(Date.now() + TEMP_PASSWORD_TTL_MS);
-
-    return this.dataSource.transaction(async (manager) => {
-      const superAdminRole = await this.access.ensureSuperAdminRole(manager);
-      await this.access.findByIdForUpdate(superAdminRole.id, manager);
-      const existingAdmins = await this.users.countByRoleId(
-        superAdminRole.id,
-        manager,
-      );
-      if (existingAdmins > 0) {
-        return { created: false, username };
-      }
-      await this.users.createUser(
-        {
-          username,
-          displayName,
-          email: null,
-          roleId: superAdminRole.id,
-          departmentId: null,
-          enabled: true,
-          passwordHash,
-          mustChangePassword: true,
-          tempPasswordExpiresAt: expiresAt,
-        },
-        manager,
-      );
-      return { created: true, username, temporaryPassword };
-    });
-  }
-
-  async recoverSuperAdmin(username: string): Promise<ResetPasswordResult> {
-    const temporaryPassword = generateTemporaryPassword();
-    const passwordHash = await hashPassword(temporaryPassword);
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + TEMP_PASSWORD_TTL_MS);
-
-    return this.dataSource.transaction(async (manager) => {
-      const superAdminRole = await this.access.ensureSuperAdminRole(manager);
-      await this.access.findByIdForUpdate(superAdminRole.id, manager);
-      const user = await this.users.findAuthByUsername(username, manager, true);
-      if (!user || user.roleId !== superAdminRole.id) {
-        throw new AppError({
-          status: 404,
-          code: ERROR_CODES.SUPER_ADMIN_NOT_FOUND,
-          message: '指定的超级管理员账号不存在',
-        });
-      }
-      await this.users.updatePassword(
-        user.id,
-        {
-          passwordHash,
-          mustChangePassword: true,
-          tempPasswordExpiresAt: expiresAt,
-        },
-        manager,
-      );
-      await manager.delete(AccountFactor, { userId: user.id });
-      await this.sessions.revokeAllForUser(user.id, now, manager);
-      return {
-        userId: user.id,
-        temporaryPassword,
-        tempPasswordExpiresAt: expiresAt.toISOString(),
-      };
     });
   }
 }

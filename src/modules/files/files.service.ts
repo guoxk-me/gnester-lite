@@ -1,23 +1,25 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
-import { S3Client } from '@aws-sdk/client-s3';
-import { S3StorageDriver } from './s3.driver.js';
+import type { S3StorageDriver } from './s3.driver.js';
 import { completeWrite } from '../../common/complete-write.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import {
+  Inject,
+  Injectable,
+  type OnModuleInit,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import { getConfigToken, type ConfigType } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { escapeLikePattern, isUuid } from '../../common/request-parsers.js';
-import type {
-  HttpConfiguration,
-  StorageConfiguration,
-} from '../../config/configuration.js';
+import type { storageConfig } from '../../config/storage.config.js';
 import {
   ALLOWED_FILE_MIME_TYPES,
   type StorageDriver,
   type StoredFileContentResult,
-  type StoredFileDto,
+  type StoredFileRecord,
   type StoredFileListQuery,
   type StoredFileListResult,
   type UploadStoredFileInput,
@@ -50,7 +52,7 @@ function inferCategory(mimeType: string, requested?: string): string {
   return 'general';
 }
 
-function toDto(entity: StoredFileEntity): StoredFileDto {
+function toDto(entity: StoredFileEntity): StoredFileRecord {
   return {
     id: entity.id,
     storageDriver: entity.storageDriver,
@@ -68,38 +70,29 @@ function toDto(entity: StoredFileEntity): StoredFileDto {
 }
 
 @Injectable()
-export class FilesService implements OnModuleDestroy {
-  private readonly storage: StorageConfiguration;
-  private readonly uploadDriver: StorageDriver;
+export class FilesService implements OnModuleInit, OnModuleDestroy {
   private readonly local: LocalDiskStorageDriver;
-  private readonly s3?: S3StorageDriver;
-  private readonly s3Client?: S3Client;
+  private s3?: S3StorageDriver;
 
   constructor(
+    @InjectRepository(StoredFileEntity)
+    private readonly files: Repository<StoredFileEntity>,
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(ConfigService)
-    configService: ConfigService<HttpConfiguration, true>,
+    @Inject(getConfigToken('storage'))
+    private readonly storage: ConfigType<typeof storageConfig>,
   ) {
-    this.storage = configService.get('storage', { infer: true });
     this.local = new LocalDiskStorageDriver(this.storage.localDir);
-    const connection = this.storage.s3;
-    if (connection) {
-      this.s3Client = new S3Client({
-        credentials: {
-          accessKeyId: connection.accessKeyId,
-          secretAccessKey: connection.secretAccessKey,
-        },
-        region: connection.region,
-        endpoint: connection.endpoint,
-        forcePathStyle: connection.forcePathStyle,
-      });
-      this.s3 = new S3StorageDriver(this.s3Client, connection.bucket);
-    }
-    this.uploadDriver = this.driverFor(this.storage.driver);
+  }
+
+  async onModuleInit() {
+    // AI modified: load the SDK only for configured buckets, including historical files on local deployments.
+    if (!this.storage.s3) return;
+    const { S3StorageDriver } = await import('./s3.driver.js');
+    this.s3 = S3StorageDriver.connect(this.storage.s3);
   }
 
   onModuleDestroy() {
-    this.s3Client?.destroy();
+    this.s3?.close();
   }
 
   private driverFor(name: string): StorageDriver {
@@ -114,11 +107,7 @@ export class FilesService implements OnModuleDestroy {
   }
 
   countStoredFiles(manager: EntityManager): Promise<number> {
-    return this.repo(manager).count();
-  }
-
-  private repo(manager?: EntityManager): Repository<StoredFileEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(StoredFileEntity);
+    return manager.count(StoredFileEntity);
   }
 
   get storageDriver() {
@@ -129,7 +118,7 @@ export class FilesService implements OnModuleDestroy {
     return this.storage.maxFileSizeBytes;
   }
 
-  async uploadFile(input: UploadStoredFileInput): Promise<StoredFileDto> {
+  async uploadFile(input: UploadStoredFileInput): Promise<StoredFileRecord> {
     const mimeType = input.mimeType.trim().toLowerCase();
     if (!ALLOWED_MIME_SET.has(mimeType)) {
       throw new AppError({
@@ -159,6 +148,7 @@ export class FilesService implements OnModuleDestroy {
     const year = String(now.getUTCFullYear());
     const month = String(now.getUTCMonth() + 1).padStart(2, '0');
     const ext = sanitizeExtension(input.originalName);
+    const uploadDriver = this.driverFor(this.storage.driver);
     const storageKey = `${year}/${month}/${randomUUID()}${ext}`;
     const sha256 = createHash('sha256').update(input.buffer).digest('hex');
 
@@ -167,7 +157,7 @@ export class FilesService implements OnModuleDestroy {
       .update(JSON.stringify([input.originalName, mimeType, category, sha256]))
       .digest('hex');
     const completed = await this.dataSource.transaction(async (manager) => {
-      const repository = this.repo(manager);
+      const repository = manager.getRepository(StoredFileEntity);
       let hasWrittenFile = false;
       // AI modified: a receipt insert can roll back metadata after the content was written.
       try {
@@ -182,10 +172,10 @@ export class FilesService implements OnModuleDestroy {
             return existing ? toDto(existing) : null;
           },
           async () => {
-            await this.uploadDriver.put(storageKey, input.buffer, mimeType);
+            await uploadDriver.put(storageKey, input.buffer, mimeType);
             hasWrittenFile = true;
             const entity = repository.create({
-              storageDriver: this.uploadDriver.name,
+              storageDriver: uploadDriver.name,
               storageKey,
               originalName: input.originalName.slice(0, 255) || 'untitled',
               mimeType,
@@ -201,7 +191,7 @@ export class FilesService implements OnModuleDestroy {
         );
       } catch (error) {
         if (hasWrittenFile)
-          await this.uploadDriver.delete(storageKey).catch(() => undefined);
+          await uploadDriver.delete(storageKey).catch(() => undefined);
         throw error;
       }
     });
@@ -212,7 +202,7 @@ export class FilesService implements OnModuleDestroy {
     query: StoredFileListQuery,
     allowedIds?: readonly string[],
   ): Promise<StoredFileListResult> {
-    const qb = this.repo().createQueryBuilder('file');
+    const qb = this.files.createQueryBuilder('file');
     if (allowedIds)
       qb.andWhere('file.uploader_id=ANY(:allowedIds)', { allowedIds });
 
@@ -278,7 +268,7 @@ export class FilesService implements OnModuleDestroy {
 
   // AI modified: stable keyset traversal prevents inserts shifting later export pages.
   async exportPage(allowed: readonly string[] | undefined, cursor?: string) {
-    const query = this.repo()
+    const query = this.files
       .createQueryBuilder('f')
       .select([
         'f.id',
@@ -314,7 +304,7 @@ export class FilesService implements OnModuleDestroy {
   }
 
   async references(id: string, allowed?: readonly string[]) {
-    const file = await this.repo().findOneBy({ id });
+    const file = await this.files.findOneBy({ id });
     if (
       !file ||
       (allowed && (!file.uploaderId || !allowed.includes(file.uploaderId)))
@@ -334,7 +324,7 @@ export class FilesService implements OnModuleDestroy {
 
   async requireAvatarImage(id: string): Promise<void> {
     const file = isUuid(id)
-      ? await this.repo().findOne({ select: { mimeType: true }, where: { id } })
+      ? await this.files.findOne({ select: { mimeType: true }, where: { id } })
       : null;
     if (
       !file ||
@@ -360,7 +350,7 @@ export class FilesService implements OnModuleDestroy {
         message: '文件不存在',
       });
     }
-    const entity = await this.repo().findOne({ where: { id } });
+    const entity = await this.files.findOne({ where: { id } });
     if (!entity) {
       throw new AppError({
         status: 404,
@@ -388,7 +378,7 @@ export class FilesService implements OnModuleDestroy {
   async deleteFile(
     id: string,
     allowedIds?: readonly string[],
-  ): Promise<StoredFileDto> {
+  ): Promise<StoredFileRecord> {
     if (!isUuid(id)) {
       throw new AppError({
         status: 404,
@@ -398,7 +388,7 @@ export class FilesService implements OnModuleDestroy {
     }
     // AI modified: serialize delete with reference writers before touching object storage.
     return this.dataSource.transaction(async (manager) => {
-      const entity = await this.repo(manager).findOne({
+      const entity = await manager.findOne(StoredFileEntity, {
         where: { id },
         lock: { mode: 'pessimistic_write' },
       });
@@ -430,7 +420,7 @@ export class FilesService implements OnModuleDestroy {
         });
       // AI modified: a transient store failure must leave metadata available for a retry.
       await this.driverFor(entity.storageDriver).delete(entity.storageKey);
-      await this.repo(manager).delete({ id });
+      await manager.delete(StoredFileEntity, { id });
       return toDto(entity);
     });
   }

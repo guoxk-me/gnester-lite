@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 import type { Request } from 'express';
 import type {
   AppAbility,
@@ -76,13 +77,8 @@ export interface AdminSessionListItem extends SessionSummary {
   readonly isSuperAdmin: boolean;
 }
 
-export interface AdminSessionListQuery {
+export interface AdminSessionListQuery extends Pagination {
   readonly keyword?: string;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface AdminSessionListResult {
-  readonly records: readonly AdminSessionListItem[];
-  readonly total: number;
-}
+export type AdminSessionListResult = Page<AdminSessionListItem>;

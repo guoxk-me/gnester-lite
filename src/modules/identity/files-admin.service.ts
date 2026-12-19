@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { FilesService } from '../files/files.service.js';
 import type {
   StoredFileContentResult,
-  StoredFileDto,
+  StoredFileRecord,
   StoredFileListQuery,
   StoredFileListResult,
 } from '../files/files.types.js';
@@ -49,7 +49,7 @@ export class FilesAdminService {
       readonly category?: string;
     },
     principal: AuthenticatedPrincipal,
-  ): Promise<StoredFileDto> {
+  ): Promise<StoredFileRecord> {
     const policy = await this.uploadPolicy();
     if (!policy.allowedMimeTypes.includes(input.mimeType.toLowerCase()))
       throw new AppError({

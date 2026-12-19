@@ -1,7 +1,6 @@
 import { NotificationStreamService } from './notification-stream.service.js';
 import { checkDepartment, checkOwner } from './data-scope.js';
 import { Inject, Injectable } from '@nestjs/common';
-import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { AccessService } from '../access/access.service.js';
 import type { RoleListQuery } from '../access/access.types.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -27,8 +26,6 @@ export class NotificationsAdminService {
     private readonly stream: NotificationStreamService,
     @Inject(NotificationsService)
     private readonly notifications: NotificationsService,
-    @InjectPinoLogger(NotificationsAdminService.name)
-    private readonly logger: PinoLogger,
     @Inject(DataScopeService) private readonly dataScope: DataScopeService,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(UsersService) private readonly users: UsersService,
@@ -36,34 +33,6 @@ export class NotificationsAdminService {
     private readonly departments: DepartmentsService,
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
-
-  async sendSecurityNotification(
-    userId: string,
-    title: string,
-    content: string,
-    linkUrl: string | null = null,
-  ): Promise<void> {
-    try {
-      const notification = await this.notifications.sendDirectNotification({
-        userId,
-        category: 'security',
-        title,
-        content,
-        linkUrl,
-        senderName: 'System',
-      });
-      this.stream.unreadChanged([userId], {
-        id: notification.id,
-        title,
-        category: notification.category,
-      });
-    } catch (error) {
-      this.logger.warn(
-        { event: 'notification.security_send_failed', userId, error },
-        'Failed to deliver security notification',
-      );
-    }
-  }
 
   async getUnreadNotificationCount(
     principal: AuthenticatedPrincipal,

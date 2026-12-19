@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 export const ANNOUNCEMENT_TARGET_SCOPES = [
   'all',
   'roles',
@@ -23,17 +24,13 @@ export interface NotificationItemDto {
   readonly createdAt: string;
 }
 
-export interface NotificationListQuery {
+export interface NotificationListQuery extends Pagination {
   readonly status?: NotificationReadStatusFilter;
   readonly category?: string;
   readonly keyword?: string;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface NotificationListResult {
-  readonly records: readonly NotificationItemDto[];
-  readonly total: number;
+export interface NotificationListResult extends Page<NotificationItemDto> {
   readonly unreadCount: number;
 }
 
@@ -52,17 +49,12 @@ export interface AnnouncementItemDto {
   readonly createdAt: string;
 }
 
-export interface AnnouncementListQuery {
+export interface AnnouncementListQuery extends Pagination {
   readonly category?: string;
   readonly keyword?: string;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface AnnouncementListResult {
-  readonly records: readonly AnnouncementItemDto[];
-  readonly total: number;
-}
+export type AnnouncementListResult = Page<AnnouncementItemDto>;
 
 export interface PublishAnnouncementInput {
   readonly operationId?: string;

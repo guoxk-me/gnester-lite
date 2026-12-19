@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readConfiguration } from './configuration.js';
+import { ConfigurationError, readConfiguration } from './configuration.js';
 
 const base =
   'http:\n  host: 127.0.0.1\n  port: 3000\ndatabase:\n  host: 127.0.0.1\n  port: 15432\n  name: example\n  username: example\n  ssl: false\n';
@@ -20,6 +20,55 @@ function read(variables: Record<string, string | undefined> = {}) {
     variables: { NODE_ENV: 'test', DATABASE_PASSWORD: secret, ...variables },
   });
 }
+it('defaults to the full API and accepts an explicit extension list or core only', () => {
+  const full = read().extensions;
+  expect(full).toEqual(read({ APP_EXTENSIONS: 'all' }).extensions);
+  expect(full).toContain('imports');
+  expect(Object.isFrozen(full)).toBe(true);
+  writeFileSync(
+    join(rootDirectory, 'config/default.yaml'),
+    base + 'extensions: [dicts, jobs]',
+  );
+  expect(read().extensions).toEqual(['dicts', 'jobs']);
+  expect(read({ APP_EXTENSIONS: 'none' }).extensions).toEqual([]);
+  expect(read({ APP_EXTENSIONS: 'tasks, notifications' }).extensions).toEqual([
+    'tasks',
+    'notifications',
+  ]);
+  writeFileSync(
+    join(rootDirectory, 'config/default.yaml'),
+    base + 'extensions: []',
+  );
+  expect(read().extensions).toEqual([]);
+  expect(read({ APP_EXTENSIONS: 'all' }).extensions).toEqual(full);
+});
+
+it('rejects unknown, repeated or empty extension names without echoing them', () => {
+  for (const list of [
+    '',
+    'tasks,',
+    'jobs,jobs',
+    'all,tasks',
+    'none,dicts',
+    secret,
+  ]) {
+    expect(() => read({ APP_EXTENSIONS: list })).toThrow(
+      new ConfigurationError('APP_EXTENSIONS'),
+    );
+    expect(() =>
+      readConfiguration({
+        entry: 'database',
+        rootDirectory,
+        variables: {
+          NODE_ENV: 'test',
+          DATABASE_PASSWORD: secret,
+          APP_EXTENSIONS: list,
+        },
+      }),
+    ).toThrow(new ConfigurationError('APP_EXTENSIONS'));
+  }
+});
+
 it('uses strict scheduler configuration and keeps test polling opt-in', () => {
   expect(read().scheduler).toEqual({ enabled: false, pollIntervalMs: 30000 });
   expect(
@@ -132,9 +181,92 @@ describe('Configuration sources and validation', () => {
       expect(String(error)).toContain('YAML root');
     }
   });
-  it('freezes validated snapshots', () => {
-    const configuration = read();
-    expect(Object.isFrozen(configuration.database)).toBe(true);
+  // AI modified: a deploy override must not hide a broken or secret-bearing defaults file.
+  it.each([
+    ['extensions: [jobs, jobs]', 'extensions'],
+    ['extensions: [unknown]', 'extensions'],
+    ['scheduler: {pollIntervalMs: 1}', 'scheduler.pollIntervalMs'],
+    ['rateLimit: {loginMax: 0}', 'rateLimit.loginMax'],
+    ['storage: {maxFileSizeMb: 101}', 'storage.maxFileSizeMb'],
+    ['storage: {maxFileSizeMb: true}', 'storage.maxFileSizeMb'],
+    ['storage: {maxFileSizeMb: null}', 'storage.maxFileSizeMb'],
+    ['storage: {maxFileSizeMb: [2]}', 'storage.maxFileSizeMb'],
+    ['storage: {s3: {secretAccessKey: leaked}}', 'storage.s3'],
+    ['auth: {authenticatorKey: leaked}', 'YAML root'],
+  ])(
+    'rejects an invalid YAML section even when overridden: %s',
+    (yaml, field) => {
+      writeFileSync(join(rootDirectory, 'config/default.yaml'), base + yaml);
+      expect(() =>
+        read({
+          APP_EXTENSIONS: 'none',
+          SCHEDULER_POLL_INTERVAL_MS: '5000',
+          RATE_LIMIT_LOGIN_MAX: '5',
+          STORAGE_MAX_FILE_SIZE_MB: '2',
+          AUTHENTICATOR_KEY: '01'.repeat(32),
+        }),
+      ).toThrow(new ConfigurationError(field));
+    },
+  );
+
+  it('uses typed YAML defaults and only replaces explicitly supplied fields', () => {
+    writeFileSync(
+      join(rootDirectory, 'config/default.yaml'),
+      base +
+        [
+          'scheduler: {enabled: true, pollIntervalMs: 9000}',
+          'rateLimit: {enabled: true, windowMs: 15000, writeMax: 8}',
+          'storage: {localDir: media, maxFileSizeMb: 1.5}',
+        ].join('\n'),
+    );
+    const configuration = read({
+      SCHEDULER_ENABLED: 'false',
+      RATE_LIMIT_WRITE_MAX: '45',
+    });
+    expect(configuration.scheduler).toEqual({
+      enabled: false,
+      pollIntervalMs: 9000,
+    });
+    expect(configuration.rateLimit).toEqual({
+      enabled: true,
+      windowMs: 15000,
+      loginMax: 20,
+      uploadMax: 30,
+      writeMax: 45,
+    });
+    expect(configuration.storage).toMatchObject({
+      driver: 'local',
+      localDir: join(rootDirectory, 'media'),
+      maxFileSizeBytes: 1572864,
+    });
+  });
+
+  it('keeps the authenticator key optional and never reports a rejected secret', () => {
+    expect(read({ AUTHENTICATOR_KEY: '' })).not.toHaveProperty(
+      'authenticatorKey',
+    );
+    expect(() => read({ AUTHENTICATOR_KEY: secret })).toThrow(
+      new ConfigurationError('AUTHENTICATOR_KEY'),
+    );
+    expect(read({ AUTHENTICATOR_KEY: 'ab'.repeat(32) }).authenticatorKey).toBe(
+      'ab'.repeat(32),
+    );
+  });
+
+  it('freezes the complete snapshot, including an optional S3 connection', () => {
+    const configuration = read({
+      STORAGE_S3_BUCKET: 'history',
+      STORAGE_S3_REGION: 'us-east-1',
+      STORAGE_S3_ACCESS_KEY_ID: 'id',
+      STORAGE_S3_SECRET_ACCESS_KEY: secret,
+    });
+    expect(configuration.storage.s3?.bucket).toBe('history');
+    for (const section of [
+      configuration,
+      ...Object.values(configuration),
+      configuration.storage.s3,
+    ])
+      expect(Object.isFrozen(section)).toBe(true);
   });
 });
 

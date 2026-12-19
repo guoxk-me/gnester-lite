@@ -4,10 +4,7 @@ import {
   ApiOkResponse,
   ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
-import {
-  HealthyProbeDto,
-  UnavailableProbeDto,
-} from '../openapi/openapi.dto.js';
+import { HealthyProbeDto, UnavailableProbeDto } from './health.dto.js';
 import { Controller, Get, Inject, SetMetadata } from '@nestjs/common';
 import type { Response } from 'express';
 import { Res } from '@nestjs/common';

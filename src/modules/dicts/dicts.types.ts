@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 export const DICT_COLORS = [
   'default',
   'secondary',
@@ -47,23 +48,15 @@ export interface DictTypeListQuery {
   readonly enabledOnly?: boolean;
 }
 
-export interface DictTypeListResult {
-  readonly records: readonly DictTypeRecord[];
-  readonly total: number;
-}
+export type DictTypeListResult = Page<DictTypeRecord>;
 
-export interface DictItemListQuery {
+export interface DictItemListQuery extends Pagination {
   readonly dictTypeId: string;
   readonly keyword?: string;
   readonly enabledOnly?: boolean;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface DictItemListResult {
-  readonly records: readonly DictItemRecord[];
-  readonly total: number;
-}
+export type DictItemListResult = Page<DictItemRecord>;
 
 export interface CreateDictTypeInput {
   readonly code: string;

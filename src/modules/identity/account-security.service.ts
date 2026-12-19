@@ -1,8 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { DataSource, type EntityManager } from 'typeorm';
-import type { HttpConfiguration } from '../../config/configuration.js';
+import { getConfigToken, type ConfigType } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import type { authConfig } from '../../config/auth.config.js';
 import { AppError } from '../../common/app-error.js';
 import { ERROR_CODES } from '../../common/error-codes.js';
 import {
@@ -32,9 +33,11 @@ type FactorChange =
 @Injectable()
 export class AccountSecurityService {
   constructor(
+    @InjectRepository(AccountFactor)
+    private readonly factors: Repository<AccountFactor>,
     @Inject(DataSource) private readonly db: DataSource,
-    @Inject(ConfigService)
-    private readonly config: ConfigService<HttpConfiguration, true>,
+    @Inject(getConfigToken('auth'))
+    private readonly auth: ConfigType<typeof authConfig>,
     @Inject(UsersService) private readonly users: UsersService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(SettingsService) private readonly settings: SettingsService,
@@ -42,13 +45,11 @@ export class AccountSecurityService {
   ) {}
 
   async status(userId: string) {
-    const factor = await this.db
-      .getRepository(AccountFactor)
-      .findOneBy({ userId });
+    const factor = await this.factors.findOneBy({ userId });
     return {
       enabled: !!factor?.totpSecret,
       hasRecoveryCode: !!factor?.recoveryHash,
-      canEnroll: !!this.config.get('authenticatorKey', { infer: true }),
+      canEnroll: !!this.auth.authenticatorKey,
     };
   }
 
@@ -70,7 +71,7 @@ export class AccountSecurityService {
     const secret = openAuthenticator(
       factor.totpSecret,
       user.id,
-      this.config.get('authenticatorKey', { infer: true }),
+      this.auth.authenticatorKey,
     );
     const step = acceptAuthenticatorCode(secret, code, factor.lastStep);
     if (step === null) return this.invalidCode();
@@ -88,6 +89,7 @@ export class AccountSecurityService {
     password: string,
     code: string,
     change: FactorChange,
+    source: { ipAddress: string; userAgent: string },
   ) {
     const policy = await this.settings.security();
     const result = await this.db.transaction(async (manager) => {
@@ -125,8 +127,9 @@ export class AccountSecurityService {
         targetType: 'user',
         targetId: user.id,
         targetLabel: user.username,
-        ipAddress: principal.session.ipAddress,
-        userAgent: principal.session.userAgent,
+        // AI modified: the device and network can change after sign-in.
+        ipAddress: source.ipAddress,
+        userAgent: source.userAgent,
       };
       const repo = manager.getRepository(AccountFactor);
       const previous = await repo.findOneBy({ userId: user.id });
@@ -181,7 +184,7 @@ export class AccountSecurityService {
         factor.totpSecret = sealAuthenticator(
           change.secret,
           user.id,
-          this.config.get('authenticatorKey', { infer: true }),
+          this.auth.authenticatorKey,
         );
         factor.lastStep = step;
       } else if (change.kind === 'disable') {

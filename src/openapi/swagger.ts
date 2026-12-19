@@ -2,11 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule, getSchemaPath } from '@nestjs/swagger';
 import { SESSION_COOKIE_NAME } from '../common/tokens.js';
 import type { RuntimeMode } from '../config/configuration.js';
-import {
-  AppErrorResponseDto,
-  GenericErrorResponseDto,
-  SessionPayloadDto,
-} from './openapi.dto.js';
+import { AppErrorResponseDto, GenericErrorResponseDto } from './error.dto.js';
 
 export function createOpenApiDocument(app: INestApplication) {
   const metadata = new DocumentBuilder()
@@ -25,7 +21,7 @@ export function createOpenApiDocument(app: INestApplication) {
     .addGlobalResponse({ status: 500, type: GenericErrorResponseDto })
     .build();
   const document = SwaggerModule.createDocument(app, metadata, {
-    extraModels: [SessionPayloadDto, AppErrorResponseDto],
+    extraModels: [AppErrorResponseDto],
   });
   document.components ??= {};
   const responses = (document.components.responses ??= {});

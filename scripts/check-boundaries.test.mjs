@@ -30,7 +30,7 @@ function inspect(files, entities) {
 test('allows identity to use a declared leaf service', () => {
   assert.deepEqual(
     inspect({
-      'src/modules/identity/identity.service.ts':
+      'src/modules/identity/users-admin.service.ts':
         "import '../users/users.service.js';",
       'src/modules/users/users.service.ts': 'export {};',
     }),
@@ -58,7 +58,7 @@ for (const statement of [
   test(`rejects private access: ${statement}`, () => {
     assert.match(
       inspect({
-        'src/modules/identity/identity.service.ts': statement,
+        'src/modules/identity/users-admin.service.ts': statement,
         'src/modules/users/user.entity.ts': 'export class User {}',
       }).join('\n'),
       /private module import/,
@@ -140,7 +140,7 @@ for (const source of [
       inspect({
         'src/modules/users/users.service.ts': source,
         'src/modules/users/user.entity.ts': 'export class User {}',
-        'src/modules/identity/identity.service.ts':
+        'src/modules/identity/users-admin.service.ts':
           "import '../users/users.service.js';",
       }).join('\n'),
       /public file reexports private/,
@@ -152,6 +152,66 @@ test('allows private implementation imports and exports of owned service declara
       'src/modules/users/users.service.ts':
         "import { User } from './user.entity.js'; class UsersService { find() { return new User(); } } export { UsersService };",
       'src/modules/users/user.entity.ts': 'export class User {}',
+    }),
+    [],
+  );
+});
+
+test('allows feature wiring and scoped requests while keeping data modules independent', () => {
+  assert.deepEqual(
+    inspect({
+      'src/modules/users/users.module.ts':
+        "import './users-data.module.js'; import '../identity/identity.module.js'; import '../identity/users-admin.service.js';",
+      'src/modules/users/users.controller.ts':
+        "import '../identity/users-admin.service.js'; import '../identity/data-scope.service.js'; import type {} from '../identity/identity.types.js';",
+      'src/modules/identity/identity.module.ts':
+        "import '../users/users-data.module.js';",
+      'src/modules/identity/users-admin.service.ts':
+        "import '../users/users.service.js';",
+      'src/modules/users/users-data.module.ts': "import './users.service.js';",
+      'src/modules/users/users.service.ts': 'export {};',
+      'src/modules/identity/identity.types.ts': 'export {};',
+      'src/modules/identity/data-scope.service.ts': 'export {};',
+    }),
+    [],
+  );
+});
+
+for (const [source, target] of [
+  ['users/users.service', 'identity/users-admin.service'],
+  ['users/users-data.module', 'identity/identity.module'],
+  ['users/users.service', 'identity/data-scope.service'],
+  ['users/users.controller', 'identity/files-admin.service'],
+  ['users/users.controller', 'files/files.service'],
+  ['identity/super-admin.module', 'users/users.module'],
+  ['users/users-data.module', 'files/files-data.module'],
+  ['users/users.service', 'users/users.controller'],
+  ['users/users.service', 'users/users.dto'],
+  ['users/users.types', 'users/users.schemas'],
+  ['users/users.controller', 'audit/audit.dto'],
+  ['users/users-data.module', 'users/users.module'],
+]) {
+  test(`rejects ${source} depending on ${target}`, () => {
+    const violations = inspect({
+      [`src/modules/${source}.ts`]: `import '../${target}.js';`,
+      [`src/modules/${target}.ts`]: 'export {};',
+    });
+    assert.match(
+      violations.join('\n'),
+      /forbidden module direction|persistence imports HTTP assembly/,
+    );
+  });
+}
+
+test('shares the audit wire model only with the declared HTTP consumers', () => {
+  assert.deepEqual(
+    inspect({
+      'src/modules/auth/auth.controller.ts': "import '../audit/audit.dto.js';",
+      'src/modules/security/security.controller.ts':
+        "import '../audit/audit.dto.js';",
+      'src/modules/audit/audit.dto.ts':
+        "import type {} from './audit.types.js';",
+      'src/modules/audit/audit.types.ts': 'export {};',
     }),
     [],
   );

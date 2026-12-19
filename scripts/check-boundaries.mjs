@@ -4,6 +4,12 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const moduleNames = [
+  'auth',
+  'roles',
+  'tasks',
+  'dashboard',
+  'security',
+  'system-monitor',
   'jobs',
   'identity',
   'settings',
@@ -23,12 +29,22 @@ const publicFiles = new Set(
     `src/modules/${name}/${name}.types.ts`,
   ]),
 );
-// AI modified: expose the task service alongside scheduled jobs without exposing either entity.
-publicFiles.add('src/modules/jobs/background-tasks.service.ts');
+// AI modified: reuse persistence without pulling controllers, guards or workers into the CLI.
+const dataModules = new Set([
+  'src/modules/access/access.module.ts',
+  ...['users', 'sessions', 'settings', 'files', 'audit', 'departments'].map(
+    (name) => `src/modules/${name}/${name}-data.module.ts`,
+  ),
+]);
+for (const path of dataModules) publicFiles.add(path);
+publicFiles.add('src/modules/tasks/background-tasks.service.ts');
+// AI modified: expose only the standalone administrator module and its service to the CLI.
+publicFiles.add('src/modules/identity/super-admin.module.ts');
+publicFiles.add('src/modules/identity/super-admin.service.ts');
 // AI modified: entity registration exceptions must name reviewed files, not entire directories.
 const registeredEntities = new Set([
   'src/modules/identity/account-factor.entity.ts',
-  'src/modules/jobs/background-task.entity.ts',
+  'src/modules/tasks/background-task.entity.ts',
   'src/modules/jobs/scheduled-job.entity.ts',
   'src/modules/jobs/scheduled-job-run.entity.ts',
   'src/modules/settings/system-setting.entity.ts',
@@ -43,6 +59,71 @@ const registeredEntities = new Set([
   'src/modules/files/stored-file.entity.ts',
   'src/modules/departments/department.entity.ts',
 ]);
+// AI modified: only feature entry points can consume their reviewed identity providers.
+const identityProviders = {
+  auth: ['account-security.service', 'auth-session.service'],
+  audit: ['audit-admin.service'],
+  dashboard: ['dashboard.service'],
+  departments: ['departments-admin.service', 'users-admin.service'],
+  dicts: ['dicts-admin.service', 'dicts-import.service'],
+  files: ['files-admin.service'],
+  jobs: ['jobs-admin.service'],
+  notifications: [
+    'notification-delivery.service',
+    'notification-stream.service',
+    'notifications-admin.service',
+  ],
+  roles: ['roles-admin.service'],
+  security: ['login-security.service', 'audit-admin.service'],
+  sessions: ['sessions-admin.service'],
+  settings: ['settings-admin.service'],
+  'system-monitor': ['system-monitor.service'],
+  tasks: ['resource-export.worker'],
+  users: ['users-admin.service', 'users-import.service'],
+};
+
+// AI modified: allow only the HTTP consumers that share a specific feature contract.
+const sharedImports = [
+  ['auth/auth.controller.ts', 'sessions/sessions.dto.ts'],
+  ['auth/auth.controller.ts', 'audit/audit.dto.ts'],
+  ['security/security.controller.ts', 'audit/audit.dto.ts'],
+  ['departments/departments.controller.ts', 'users/users.dto.ts'],
+  ['auth/auth.dto.ts', 'access/access.dto.ts'],
+  ['auth/auth.dto.ts', 'access/access.types.ts'],
+  ['roles/roles.dto.ts', 'access/access.dto.ts'],
+  ['roles/roles.dto.ts', 'access/access.types.ts'],
+  ['departments/departments.module.ts', 'users/users.module.ts'],
+  ['security/security.module.ts', 'audit/audit.module.ts'],
+  ['settings/settings.module.ts', 'files/files.module.ts'],
+  ['system-monitor/system-monitor.module.ts', 'files/files.module.ts'],
+  ['departments/departments.controller.ts', 'access/access.types.ts'],
+  ['roles/roles.schemas.ts', 'access/access.types.ts'],
+];
+
+function canUseIdentity(source, feature, target) {
+  if (source === 'test/integration/identity.integration-spec.ts')
+    return ['users-admin.service', 'roles-admin.service'].some(
+      (name) => target === `src/modules/identity/${name}.ts`,
+    );
+  if (!moduleNames.includes(feature)) return false;
+  const isModule = source === `src/modules/${feature}/${feature}.module.ts`;
+  if (!isModule && !source.endsWith('.controller.ts')) return false;
+  const shared = isModule
+    ? ['identity.module']
+    : ['identity.types', 'identity-param.decorators', 'data-scope.service'];
+  return [...shared, ...(identityProviders[feature] ?? [])].some(
+    (name) => target === `src/modules/identity/${name}.ts`,
+  );
+}
+
+function canImportModule(source, feature, target) {
+  if (dataModules.has(target))
+    return source.endsWith('.module.ts') && !dataModules.has(source);
+  if (feature === 'identity')
+    return target.endsWith('.service.ts') || target.endsWith('.types.ts');
+  return false;
+}
+
 function sourceFiles(directory) {
   if (!existsSync(directory)) return [];
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -212,26 +293,36 @@ export function checkBoundaries(root, entityFiles = registeredEntities) {
             !isReexport;
           if (!target.startsWith('src/') && source.startsWith('src/'))
             report(`runtime imports outside src: ${target}`);
+          if (
+            sourceModule &&
+            sourceModule === targetModule &&
+            sourceModule !== 'identity' &&
+            (dataModules.has(source) ||
+              /\.(service|entity|types)\.ts$/.test(source)) &&
+            (/\.(controller|dto|schemas)\.ts$/.test(target) ||
+              target ===
+                `src/modules/${sourceModule}/${sourceModule}.module.ts`)
+          )
+            report(`persistence imports HTTP assembly: ${target}`);
           if (targetModule && targetModule !== sourceModule && !registration) {
-            if (!publicFiles.has(target))
+            const usesIdentity =
+              targetModule === 'identity' &&
+              !isReexport &&
+              canUseIdentity(source, sourceModule, target);
+            const isSharedImport =
+              !isReexport &&
+              sharedImports.some(
+                ([consumer, dependency]) =>
+                  source === 'src/modules/' + consumer &&
+                  target === 'src/modules/' + dependency,
+              );
+            if (!publicFiles.has(target) && !usesIdentity && !isSharedImport)
               report(`private module import: ${target}`);
             if (
               sourceModule &&
-              !(
-                sourceModule === 'identity' &&
-                [
-                  'jobs',
-                  'settings',
-                  'users',
-                  'sessions',
-                  'access',
-                  'audit',
-                  'dicts',
-                  'notifications',
-                  'files',
-                  'departments',
-                ].includes(targetModule)
-              )
+              !usesIdentity &&
+              !isSharedImport &&
+              !canImportModule(source, sourceModule, target)
             )
               report(`forbidden module direction: ${target}`);
             if (/^src\/(config|common|database|health|logging)\//.test(source))

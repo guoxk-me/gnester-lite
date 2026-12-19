@@ -1,4 +1,3 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
 import { AppError } from '../../common/app-error.js';
 export const siteDefaults = {
   siteName: 'Gvueter',
@@ -23,11 +22,8 @@ export interface SystemSettingsBundle {
 }
 
 function invalid(field: string): never {
-  throw new AppError({
-    status: 400,
-    code: ERROR_CODES.VALIDATION_FAILED,
-    message: '系统参数无效：' + field,
-    fieldErrors: { [field]: '请检查填写范围和格式' },
+  throw AppError.validation('系统参数无效：' + field, {
+    [field]: '请检查填写范围和格式',
   });
 }
 function group(

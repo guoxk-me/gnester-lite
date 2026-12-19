@@ -1,3 +1,4 @@
+import type { Pagination } from '../../common/pagination.js';
 export const jobCodes = [
   'cleanup_expired_sessions',
   'cleanup_completed_writes',
@@ -19,9 +20,9 @@ export interface JobActor {
   ipAddress: string;
   userAgent: string;
 }
-export interface RunFilters {
-  page: number;
-  pageSize: number;
+// AI modified: the domain, route documentation and filter schema accept the same triggers.
+export const runTriggers = ['manual', 'schedule'] as const;
+export interface RunFilters extends Pagination {
   status?: RunStatus;
-  triggerType?: 'manual' | 'schedule';
+  triggerType?: (typeof runTriggers)[number];
 }

@@ -1,7 +1,9 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
 import { Inject, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
+import { isPostgresError } from '../../common/postgres-error.js';
 import { escapeLikePattern } from '../../common/request-parsers.js';
 import { DictItemEntity } from './dict-item.entity.js';
 import { DictTypeEntity } from './dict-type.entity.js';
@@ -18,15 +20,6 @@ import type {
   UpdateDictItemInput,
   UpdateDictTypeInput,
 } from './dicts.types.js';
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: string }).code === '23505'
-  );
-}
 
 function toDictTypeRecord(
   entity: DictTypeEntity,
@@ -62,14 +55,21 @@ function toDictItemRecord(entity: DictItemEntity): DictItemRecord {
 
 @Injectable()
 export class DictsService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectRepository(DictTypeEntity)
+    private readonly dictTypes: Repository<DictTypeEntity>,
+    @InjectRepository(DictItemEntity)
+    private readonly dictItems: Repository<DictItemEntity>,
+    @Inject(DataSource) private readonly dataSource: DataSource,
+  ) {}
 
+  // AI modified: the type and its items must both see the caller's uncommitted changes.
   private typeRepo(manager?: EntityManager): Repository<DictTypeEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(DictTypeEntity);
+    return manager?.getRepository(DictTypeEntity) ?? this.dictTypes;
   }
 
   private itemRepo(manager?: EntityManager): Repository<DictItemEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(DictItemEntity);
+    return manager?.getRepository(DictItemEntity) ?? this.dictItems;
   }
 
   async listTypes(
@@ -139,7 +139,7 @@ export class DictsService {
       const saved = await repo.save(entity);
       return toDictTypeRecord(saved, 0);
     } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (isPostgresError(error, 'uniqueViolation', 'UQ_dict_types_code')) {
         throw new AppError({
           status: 409,
           code: ERROR_CODES.DICT_TYPE_CODE_EXISTS,
@@ -278,7 +278,9 @@ export class DictsService {
       const saved = await repo.save(entity);
       return toDictItemRecord(saved);
     } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (
+        isPostgresError(error, 'uniqueViolation', 'UQ_dict_items_type_value')
+      ) {
         throw new AppError({
           status: 409,
           code: ERROR_CODES.DICT_ITEM_VALUE_EXISTS,
@@ -294,7 +296,7 @@ export class DictsService {
     dictTypeId: string,
     itemId: string,
     input: UpdateDictItemInput,
-    manager?: EntityManager,
+    manager: EntityManager,
   ): Promise<DictItemRecord> {
     const repo = this.itemRepo(manager);
     try {
@@ -310,7 +312,9 @@ export class DictsService {
       }
       return toDictItemRecord(saved);
     } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (
+        isPostgresError(error, 'uniqueViolation', 'UQ_dict_items_type_value')
+      ) {
         throw new AppError({
           status: 409,
           code: ERROR_CODES.DICT_ITEM_VALUE_EXISTS,

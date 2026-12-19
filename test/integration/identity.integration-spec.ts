@@ -6,11 +6,14 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { registerImportBodyLimit } from '../../src/common/import-body-limit.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureDatabase } from '../../src/database/database.config.js';
-import { BackgroundTasksService } from '../../src/modules/jobs/background-tasks.service.js';
+import { AccessService } from '../../src/modules/access/access.service.js';
+import { DictsService } from '../../src/modules/dicts/dicts.service.js';
+import { UsersService } from '../../src/modules/users/users.service.js';
+import { BackgroundTasksService } from '../../src/modules/tasks/background-tasks.service.js';
 import { JobsService } from '../../src/modules/jobs/jobs.service.js';
+import { GuardSiteLogoReferences1765050000000 } from '../../src/database/migrations/1765050000000-GuardSiteLogoReferences.js';
 import { ResourceTasks1765000000000 } from '../../src/database/migrations/1765000000000-ResourceTasks.js';
 import { CreateAccountFactors1764950000000 } from '../../src/database/migrations/1764950000000-CreateAccountFactors.js';
 import { CreateScheduledJobsTables1764850000000 } from '../../src/database/migrations/1764850000000-CreateScheduledJobsTables.js';
@@ -28,8 +31,11 @@ import { CreateCompletedWrites1764650000000 } from '../../src/database/migration
 import { AddRoleDataScope1764750000000 } from '../../src/database/migrations/1764750000000-AddRoleDataScope.js';
 import { CreateSystemSettingsTable1764700000000 } from '../../src/database/migrations/1764700000000-CreateSystemSettingsTable.js';
 import { LoggingRuntime } from '../../src/logging/logging.js';
-import { registerRequestLogging } from '../../src/logging/request-logging.middleware.js';
-import { IdentityService } from '../../src/modules/identity/identity.service.js';
+import { setupHttp } from '../../src/bootstrap/http.js';
+import { SuperAdminModule } from '../../src/modules/identity/super-admin.module.js';
+import { SuperAdminService } from '../../src/modules/identity/super-admin.service.js';
+import { RolesAdminService } from '../../src/modules/identity/roles-admin.service.js';
+import { UsersAdminService } from '../../src/modules/identity/users-admin.service.js';
 import { testConfiguration } from '../fixtures/configuration.js';
 
 const testDatabaseName = `gnester_lite_identity_${randomBytes(6).toString('hex')}`;
@@ -76,10 +82,17 @@ beforeAll(async () => {
       CreateScheduledJobsTables1764850000000,
       CreateAccountFactors1764950000000,
       ResourceTasks1765000000000,
+      GuardSiteLogoReferences1765050000000,
     ],
   });
   await migrationConnection.initialize();
   await migrationConnection.runMigrations();
+  await migrationConnection.undoLastMigration();
+  expect(
+    await migrationConnection.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name='system_settings' AND column_name='is_external_logo'",
+    ),
+  ).toEqual([]);
   await migrationConnection.undoLastMigration();
   expect(
     (
@@ -104,22 +117,33 @@ beforeAll(async () => {
       )
     )[0]?.name,
   ).toBeNull();
+  // AI modified: a broken, pre-existing logo must not prevent unrelated site edits after upgrade.
+  await migrationConnection.query(
+    `INSERT INTO system_settings(key, "group", is_public, value_json) VALUES ('site','site',true,$1)`,
+    [{ logoUrl: '/api/files/' + randomUUID() + '/content' }],
+  );
   await migrationConnection.runMigrations();
-  // AI modified: exercise both claims before the application's poller starts.
-  await checkExportRetry(migrationConnection);
   await migrationConnection.destroy();
 
   await logging.ready();
   const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.register(configuration, logging)],
+    // AI modified: the CLI provider is a test fixture, not a dependency of the HTTP application.
+    imports: [AppModule.register(configuration, logging), SuperAdminModule],
   }).compile();
   application = moduleRef.createNestApplication();
-  registerRequestLogging(application);
-  registerImportBodyLimit(application);
+  // AI modified: exercise the injected task repository before Nest starts the export poller.
+  await checkExportRetry(
+    moduleRef.get(DataSource),
+    moduleRef.get(BackgroundTasksService),
+  );
+  setupHttp(application, configuration);
   await application.init();
 }, 60_000);
 
-async function checkExportRetry(database: DataSource) {
+async function checkExportRetry(
+  database: DataSource,
+  tasks: BackgroundTasksService,
+) {
   const roleId = randomUUID();
   const ownerId = randomUUID();
   await database.query(
@@ -130,8 +154,11 @@ async function checkExportRetry(database: DataSource) {
     "INSERT INTO users(id,username,display_name,role_id,password_hash) VALUES($1,'export_test','Export test',$2,'unused')",
     [ownerId, roleId],
   );
-  const tasks = new BackgroundTasksService(database);
   const { id } = await tasks.enqueue(ownerId);
+  await expect(tasks.enqueue(ownerId)).rejects.toMatchObject({
+    status: 409,
+    code: 'TASK_CONFLICT',
+  });
   let markStarted!: () => void;
   let allowFinish!: () => void;
   const started = new Promise<void>((resolve) => {
@@ -180,13 +207,125 @@ afterAll(async () => {
   }
 }, 30_000);
 
+describe('Repository injection', () => {
+  it('keeps reads and writes on the caller transaction and rolls back both dictionary tables', async () => {
+    const database = application!.get(DataSource);
+    const dictionaries = application!.get(DictsService);
+    const code = 'tx_dictionary';
+    const rollback = new Error('discard fixture');
+    // AI modified: injected repositories outside this transaction must not see uncommitted changes.
+    await expect(
+      database.transaction(async (manager) => {
+        const type = await dictionaries.createType(
+          { code, name: 'Transaction', description: '', enabled: true },
+          manager,
+        );
+        const entry = {
+          dictTypeId: type.id,
+          label: 'Pending',
+          value: 'pending',
+          sortOrder: 1,
+          enabled: true,
+          color: 'default' as const,
+          description: '',
+        };
+        await dictionaries.createItem(entry, manager);
+        expect(await dictionaries.findTypeById(type.id, manager)).toMatchObject(
+          { itemCount: 1 },
+        );
+        expect(await dictionaries.findTypeById(type.id)).toBeNull();
+        await expect(
+          manager.transaction((row) => dictionaries.createItem(entry, row)),
+        ).rejects.toMatchObject({
+          status: 409,
+          code: 'DICT_ITEM_VALUE_EXISTS',
+          fieldErrors: { value: '该键值已存在' },
+        });
+        expect(
+          await dictionaries.listEnabledOptionsByCode(code, manager),
+        ).toHaveLength(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    expect(await dictionaries.listTypes({ keyword: code })).toEqual({
+      records: [],
+      total: 0,
+    });
+  });
+
+  it('reports field conflicts on concurrent writes and propagates unrelated database errors', async () => {
+    const database = application!.get(DataSource);
+    const access = application!.get(AccessService);
+    const users = application!.get(UsersService);
+    const role = {
+      code: 'repo_role',
+      name: 'Repo role',
+      description: '',
+      permissions: [],
+    };
+    const account = {
+      username: 'repo_user',
+      displayName: 'Test',
+      email: null,
+      enabled: true,
+      passwordHash: 'unused',
+      mustChangePassword: false,
+      tempPasswordExpiresAt: null,
+    };
+    try {
+      const created = await access.createRole(role);
+      await expect(
+        access.createRole({ ...role, name: 'Other name' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: 'ROLE_CONFLICT',
+        fieldErrors: { code: '角色编码已存在' },
+      });
+      await expect(
+        access.createRole({ ...role, code: 'other_role' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: 'ROLE_CONFLICT',
+        fieldErrors: { name: '角色名称已存在' },
+      });
+      const attempts = await Promise.allSettled(
+        [account.username, account.username.toUpperCase()].map((username) =>
+          users.createUser({ ...account, username, roleId: created.id }),
+        ),
+      );
+      expect(
+        attempts.filter((attempt) => attempt.status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(
+        attempts.find((attempt) => attempt.status === 'rejected')?.reason,
+      ).toMatchObject({
+        status: 409,
+        code: 'USERNAME_CONFLICT',
+        fieldErrors: { username: '用户名已存在' },
+      });
+      await expect(
+        users.createUser({
+          ...account,
+          username: 'missing_role',
+          roleId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ driverError: { code: '23503' } });
+    } finally {
+      await database.query('DELETE FROM users WHERE LOWER(username)=$1', [
+        account.username,
+      ]);
+      await database.query('DELETE FROM roles WHERE code=$1', [role.code]);
+    }
+  });
+});
+
 describe('Identity real-PostgreSQL integration', () => {
   it('enforces admin bootstrap, forced password change, CSRF/auth-context guards, and RBAC invariants', async () => {
     const http = application!.getHttpServer();
-    const identity = application!.get(IdentityService);
+    const superAdmin = application!.get(SuperAdminService);
 
     // 1. Seed initial super_admin
-    const bootstrap = await identity.initializeSuperAdmin();
+    const bootstrap = await superAdmin.initializeSuperAdmin();
     expect(bootstrap.created).toBe(true);
     expect(bootstrap.temporaryPassword).toBeTruthy();
 
@@ -265,6 +404,69 @@ describe('Identity real-PostgreSQL integration', () => {
     const builtins = await worker.listJobs();
     const job = builtins.find((j) => j.code === 'cleanup_completed_writes')!;
     const jobPath = '/api/jobs/' + job.id;
+    // AI modified: validate query filters through the actual guard, pipe and HTTP error filter.
+    const badFilters = await request(http)
+      .get(jobPath + '/runs?status=unknown&triggerType=unknown')
+      .set(adminHeaders)
+      .expect(400);
+    expect(badFilters.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: '筛选条件无效',
+      fieldErrors: { status: 'Invalid status', triggerType: 'Invalid trigger' },
+    });
+    const ambiguous = await request(http)
+      .get('/api/users?roleId=a&roleId=b&departmentId=a&departmentId=b')
+      .set(adminHeaders)
+      .expect(400);
+    expect(ambiguous.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fieldErrors: {
+        roleId: '请只提供一个筛选值',
+        departmentId: '请只提供一个筛选值',
+      },
+    });
+    // AI modified: unsafe offsets and invalid identifiers must be rejected before reaching PostgreSQL.
+    for (const [path, field] of [
+      ['/api/users?roleId=bad-id', 'roleId'],
+      ['/api/users?departmentId=bad-id', 'departmentId'],
+      ['/api/departments/all/users?page=1e30', 'page'],
+      ['/api/departments/all/users?page=9007199254740991&pageSize=2', 'page'],
+    ] as const) {
+      const rejected = await request(http)
+        .get(path)
+        .set(adminHeaders)
+        .expect(400);
+      expect(rejected.body).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        fieldErrors: { [field]: expect.any(String) },
+      });
+    }
+    for (const write of [
+      request(http).post('/api/users'),
+      request(http).patch('/api/users/' + randomUUID()),
+    ]) {
+      const rejected = await write
+        .set(adminHeaders)
+        .send({
+          username: 'invalid.role',
+          displayName: 'Invalid',
+          roleId: 'bad-id',
+        })
+        .expect(400);
+      expect(rejected.body).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        fieldErrors: { roleId: expect.any(String) },
+      });
+    }
+    const invalidPeriod = await request(http)
+      .get('/api/dashboard/overview?days=8')
+      .set(adminHeaders)
+      .expect(400);
+    expect(invalidPeriod.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: '统计周期必须是 7 或 30 天',
+    });
+    expect(invalidPeriod.body).not.toHaveProperty('fieldErrors');
     expect(
       builtins.find((j) => j.code === 'cleanup_old_audit_logs')!.enabled,
     ).toBe(false);
@@ -496,6 +698,20 @@ describe('Identity real-PostgreSQL integration', () => {
       maxFileSizeMb: configuration.storage.maxFileSizeBytes / 1048576,
     });
 
+    const editSite = (site: Record<string, string>) =>
+      request(http).patch('/api/settings').set(adminHeaders).send({ site });
+    await editSite({ footerText: 'New footer' }).expect(200);
+    const missingLogo = await editSite({
+      logoUrl: '/api/files/' + randomUUID() + '/content/',
+    }).expect(400);
+    expect(missingLogo.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fieldErrors: { logoUrl: expect.any(String) },
+    });
+    await editSite({
+      logoUrl: 'https://cdn.example.org/api/files/' + randomUUID() + '/content',
+    }).expect(200);
+    await editSite({ logoUrl: '', footerText: '' }).expect(200);
     const bundle = (
       await request(http).get('/api/settings').set(adminHeaders).expect(200)
     ).body.data;
@@ -660,6 +876,50 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('X-Auth-Context', 'stale-auth-context')
       .expect(409);
     expect(mismatchRes.body.code).toBe('AUTH_CONTEXT_MISMATCH');
+
+    // AI modified: omission, an explicit empty list and invalid input have distinct permission semantics.
+    const blankRole = (
+      await request(http)
+        .post('/api/roles')
+        .set(adminHeaders)
+        .send({ code: 'no_grants', name: '无权限角色' })
+        .expect(201)
+    ).body.data;
+    expect(blankRole.permissions).toEqual([]);
+    const rolePath = '/api/roles/' + blankRole.id;
+    const editGrants = (fields: Record<string, unknown>) =>
+      request(http)
+        .patch(rolePath)
+        .set(adminHeaders)
+        .send({ name: '编辑角色', ...fields });
+    await editGrants({
+      permissions: ['read:Components'],
+      description: '保留说明',
+    }).expect(200);
+    for (const permissions of [null, '', ['invalid']]) {
+      const rejected = await editGrants({ permissions }).expect(400);
+      expect(rejected.body.fieldErrors.permissions).toBeTruthy();
+    }
+    expect((await editGrants({}).expect(200)).body.data).toMatchObject({
+      permissions: [{ action: 'read', subject: 'Components' }],
+      description: '保留说明',
+    });
+    expect(
+      (await editGrants({ permissions: [] }).expect(200)).body.data.permissions,
+    ).toEqual([]);
+    const stats = (
+      await request(http)
+        .get('/api/dashboard/overview')
+        .set(adminHeaders)
+        .expect(200)
+    ).body.data.roleDistribution;
+    expect(stats).toContainEqual({
+      roleCode: 'no_grants',
+      roleName: '编辑角色',
+      count: 0,
+    });
+    expect(stats[0].count).toBeGreaterThan(0);
+    await request(http).delete(rolePath).set(adminHeaders).expect(200);
 
     // 7. Create a custom role
     const roleRes = await request(http)
@@ -1527,6 +1787,13 @@ describe('Identity real-PostgreSQL integration', () => {
       200,
     );
     expect((report.body as Buffer).toString()).toContain(avatar.body.data.id);
+    await vi.waitFor(async () => {
+      const notices = await database.query(
+        "SELECT 1 FROM user_notifications WHERE user_id = $1 AND link_url = '/system/tasks' AND title = '资源清单已生成'",
+        [adminUserId],
+      );
+      expect(notices).toHaveLength(1);
+    });
     await request(http)
       .get(`/api/tasks/${taskId}/download`)
       .set('Cookie', memberCookie2)
@@ -1547,6 +1814,19 @@ describe('Identity real-PostgreSQL integration', () => {
     await taskPost(failedId + '/retry').expect(201);
     await taskPost(failedId + '/cancel').expect(201);
     await resourceGet('/api/tasks/' + failedId + '/download').expect(409);
+    // AI modified: reject ambiguous filters before a repeated parameter reaches string parsing.
+    const repeated = await resourceGet(
+      '/api/files?kind=image&kind=audio&usage=used&usage=unused&id=a&id=b',
+    ).expect(400);
+    expect(repeated.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: '文件筛选参数无效',
+      fieldErrors: {
+        kind: expect.any(String),
+        usage: expect.any(String),
+        id: expect.any(String),
+      },
+    });
     const summary = await resourceGet('/api/files/summary').expect(200);
     expect(summary.body.data.total).toBeGreaterThan(summary.body.data.unused);
     // AI modified: picker lookups and cleanup must agree on a referenced file.
@@ -1585,6 +1865,28 @@ describe('Identity real-PostgreSQL integration', () => {
       );
     try {
       const path = `/api/files/${avatar.body.data.id}/content`;
+      // AI modified: same UUID on another host must not mark a local file as in use.
+      await editSite({ logoUrl: 'https://cdn.example.org' + path }).expect(200);
+      await editSite({ footerText: 'Different footer' }).expect(200);
+      expect(
+        (await resourceGet(lookup + '&usage=unused').expect(200)).body.data
+          .total,
+      ).toBe(1);
+      await resourceGet(path + '/').expect(200);
+      for (const logoUrl of [
+        path + '/',
+        'https://127.0.0.1:3000' + path + '/?v=1#logo',
+      ]) {
+        await editSite({ logoUrl }).expect(200);
+        expect(
+          (await resourceGet(lookup).expect(200)).body.data.records[0]
+            .referenceCount,
+        ).toBe(1);
+        await request(http)
+          .delete('/api/files/' + avatar.body.data.id)
+          .set(adminHeaders)
+          .expect(409);
+      }
       for (const url of [
         path + '#logo',
         'https://admin.example.org' + path + '?v=1#logo',
@@ -1614,6 +1916,40 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('Cookie', rotatedCookie)
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
+
+    // AI modified: a misspelt scope must never create an announcement or any recipient records.
+    const invalidTitle = 'invalid-' + randomUUID();
+    for (const [audience, field] of [
+      [{ targetScope: 'user', targetIds: [randomUUID()] }, 'targetScope'],
+      [{ targetScope: '', targetIds: [randomUUID()] }, 'targetScope'],
+      [{ targetScope: null, targetIds: [] }, 'targetScope'],
+      [{ targetIds: [randomUUID()] }, 'targetScope'],
+      [{ targetScopes: 'users', targetIds: [randomUUID()] }, 'targetScope'],
+      [{ targetScope: 'all', targetIds: [randomUUID()] }, 'targetScope'],
+      [{ targetScope: 'roles', targetIds: ['unregistered'] }, 'targetIds'],
+      [{ targetScope: 'users', targetIds: [randomUUID(), 42] }, 'targetIds'],
+    ] as const) {
+      const rejected = await request(http)
+        .post('/api/admin/announcements')
+        .set(adminHeaders)
+        .set('X-Operation-Id', randomUUID())
+        .send({
+          title: invalidTitle,
+          content: 'invalid',
+          ...audience,
+        })
+        .expect(400);
+      expect(rejected.body).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        fieldErrors: { [field]: expect.any(String) },
+      });
+    }
+    expect(
+      await database.query(
+        'SELECT id FROM announcements WHERE title=$1 UNION ALL SELECT id FROM user_notifications WHERE title=$1',
+        [invalidTitle],
+      ),
+    ).toEqual([]);
 
     // Super admin publishes an announcement to all active users
     const publicationId = randomUUID();
@@ -1818,6 +2154,46 @@ describe('Identity real-PostgreSQL integration', () => {
       sortOrder: -20,
     });
 
+    // AI modified: each concurrent editor must see their own response and audit snapshot.
+    const patchItem = (body: object) =>
+      request(http)
+        .patch('/api/dicts/types/' + dictTypeId + '/items/' + dictItemId)
+        .set(adminHeaders)
+        .send(body);
+    const edits = await Promise.all(
+      [11, 22].map((sortOrder) => patchItem({ sortOrder }).expect(200)),
+    );
+    expect(edits.map((response) => response.body.data.sortOrder)).toEqual([
+      11, 22,
+    ]);
+    expect(
+      await database.query(
+        "SELECT (detail->>'sortOrder')::int AS position FROM audit_logs WHERE action='admin.dict_item_updated' AND target_id=$1 ORDER BY position",
+        [dictItemId],
+      ),
+    ).toEqual([{ position: -20 }, { position: 11 }, { position: 22 }]);
+    for (const invalid of [
+      { sortOrder: 10000 },
+      { sortOrder: 'foo' },
+      { sortOrder: 1.5 },
+    ]) {
+      const refusal = await patchItem(invalid).expect(400);
+      expect(refusal.body).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        fieldErrors: { sortOrder: '排序须为 -9999 到 9999 之间的整数' },
+      });
+    }
+    const missingLabels = await patchItem({
+      label: '',
+      value: '',
+      sortOrder: 5,
+    }).expect(400);
+    expect(missingLabels.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: '字典项参数校验未通过',
+      fieldErrors: { label: expect.any(String), value: expect.any(String) },
+    });
+
     // Duplicate value rejected with 409
     await request(http)
       .post(`/api/dicts/types/${dictTypeId}/items`)
@@ -1930,6 +2306,17 @@ describe('Identity real-PostgreSQL integration', () => {
       .set('Cookie', rotatedCookie)
       .set('X-Auth-Context', rotatedAuthContext)
       .expect(200);
+    // AI modified: both core actions still use the shared delivery service when the inbox is enabled.
+    const securityNotices = await database.query<{ title: string }[]>(
+      "SELECT title FROM user_notifications WHERE user_id = $1 AND category = 'security'",
+      [memberId],
+    );
+    expect(securityNotices.map((notice) => notice.title)).toEqual(
+      expect.arrayContaining([
+        '账号密码已被管理员重置',
+        '设备会话已被管理员下线',
+      ]),
+    );
     const resetPassword: string = resetRes.body.data.temporaryPassword;
     await memberLogin('MemberPassword123').expect(401);
     await memberLogin(resetPassword)
@@ -2002,12 +2389,12 @@ describe('Identity real-PostgreSQL integration', () => {
   });
   it('enforces all five scopes on the four protected resources', async () => {
     const server = application!.getHttpServer(),
-      identity = application!.get(IdentityService);
+      superAdmin = application!.get(SuperAdminService);
     const origin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
-    const init = await identity.initializeSuperAdmin();
+    const init = await superAdmin.initializeSuperAdmin();
     const adminTemp = init.created
       ? init
-      : await identity.recoverSuperAdmin('admin');
+      : await superAdmin.recoverSuperAdmin('admin');
     async function signIn(username: string, password: string) {
       const login = await request(server)
         .post('/api/auth/login')
@@ -2457,7 +2844,7 @@ it('removes only finished job runs older than the history retention period', asy
 
 it('keeps recent receipts and audits and can preview and retry cleanup', async () => {
   const db = application!.get(DataSource);
-  await application!.get(IdentityService).initializeSuperAdmin();
+  await application!.get(SuperAdminService).initializeSuperAdmin();
   // AI modified: expiration and revocation each end a session; recent and active sessions must survive cleanup.
   await db.query(`INSERT INTO sessions (user_id, token_hash, auth_context, idle_expires_at, absolute_expires_at, revoked_at, last_active_at)
     SELECT u.id, gen_random_uuid()::text, 'retention-fixture', now()+expired.idle, now()+expired.absolute, now()+expired.revoked, now()
@@ -2523,12 +2910,12 @@ function otp(counter: number) {
 // AI modified: exercise both serialized credential consumption and session invalidation over HTTP.
 it('binds an authenticator, refuses replay and consumes a recovery code only once', async () => {
   const server = application!.getHttpServer();
-  const identity = application!.get(IdentityService);
+  const superAdmin = application!.get(SuperAdminService);
   const origin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
-  const initial = await identity.initializeSuperAdmin();
+  const initial = await superAdmin.initializeSuperAdmin();
   const bootstrap = initial.created
     ? initial
-    : await identity.recoverSuperAdmin('admin');
+    : await superAdmin.recoverSuperAdmin('admin');
   const post = (path: string) =>
     request(server)
       .post('/api/auth/' + path)
@@ -2556,9 +2943,53 @@ it('binds an authenticator, refuses replay and consumes a recovery code only onc
       .expect(200),
   );
   const other = sessionHeaders(await signIn(password).expect(200));
+  // AI modified: malformed forms never count against the login limit or revoke another session.
+  const db = application!.get(DataSource);
+  for (const invalid of [{}, { password: 123 }, { password: '' }]) {
+    const rejected = await post('recovery-code')
+      .set(active)
+      .send(invalid)
+      .expect(400);
+    expect(rejected.body).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fieldErrors: { password: expect.any(String) },
+    });
+  }
+  const incomplete = await post('authenticator')
+    .set(active)
+    .send({ action: 'enable' })
+    .expect(400);
+  expect(incomplete.body.fieldErrors).toMatchObject({
+    password: expect.any(String),
+    otpCode: expect.any(String),
+    secret: expect.any(String),
+  });
+  expect(
+    await db.query(
+      "SELECT id FROM audit_logs WHERE action='auth.security_verification'",
+    ),
+  ).toEqual([]);
+  const express = application!.getHttpAdapter().getInstance();
+  const trustProxy = express.get('trust proxy');
+  application!.set('trust proxy', 1);
+  try {
+    await post('recovery-code')
+      .set(active)
+      .set('User-Agent', 'review-mobile')
+      .set('X-Forwarded-For', '192.0.2.50')
+      .send({ password: 'invalid' })
+      .expect(400);
+    expect(
+      await db.query(
+        "SELECT ip_address,user_agent FROM audit_logs WHERE action='auth.security_verification'",
+      ),
+    ).toEqual([{ ip_address: '192.0.2.50', user_agent: 'review-mobile' }]);
+  } finally {
+    application!.set('trust proxy', trustProxy);
+  }
   const issue = await post('recovery-code')
     .set(active)
-    .send({ password })
+    .send({ password, otpCode: '' })
     .expect(200);
   const retired = String(issue.body.data.recoveryCode);
   expect(
@@ -2607,12 +3038,34 @@ it('binds an authenticator, refuses replay and consumes a recovery code only onc
   const recover = (recoveryCode: string) =>
     post('recover').send({ username: 'admin', recoveryCode, newPassword });
   await recover(retired).expect(400);
-  const concurrentRecovery = await Promise.all([recover(code), recover(code)]);
-  expect(
-    concurrentRecovery
-      .map((res) => res.status)
-      .sort((first, second) => first - second),
-  ).toEqual([200, 400]);
+  // AI modified: commit recovery while an authenticated profile request is waiting to write.
+  const users = db.getRepository(db.getMetadata('users').target);
+  const update = users.update.bind(users);
+  const recoveryStatuses: number[] = [];
+  const profileWrite = vi
+    .spyOn(users, 'update')
+    .mockImplementationOnce(async (criteria, fields) => {
+      const responses = await Promise.all([recover(code), recover(code)]);
+      recoveryStatuses.push(...responses.map((response) => response.status));
+      return update(criteria, fields);
+    });
+  try {
+    await request(server)
+      .patch('/api/auth/profile')
+      .set(origin)
+      .set(active)
+      .send({ displayName: 'Updated while recovering', email: null })
+      .expect(200);
+    expect(profileWrite).toHaveBeenCalledWith(expect.any(String), {
+      displayName: 'Updated while recovering',
+      email: null,
+    });
+  } finally {
+    profileWrite.mockRestore();
+  }
+  expect(recoveryStatuses.sort((first, second) => first - second)).toEqual([
+    200, 400,
+  ]);
   for (const headers of [active, successful])
     expect(
       (await request(server).get('/api/auth/session').set(headers)).body.data,
@@ -2626,15 +3079,15 @@ it.each([false, true])(
   'resets a member password with authenticator enrollment %s',
   async (enrolled) => {
     const server = application!.getHttpServer();
-    const identity = application!.get(IdentityService);
-    const role = await identity.createRole({
+    const users = application!.get(UsersAdminService);
+    const role = await application!.get(RolesAdminService).createRole({
       code: 'reset_' + enrolled,
       name: 'Reset ' + enrolled,
       description: '',
       permissions: [],
     });
     const username = 'reset.' + enrolled;
-    const member = await identity.createAdminUser({
+    const member = await users.createAdminUser({
       username,
       displayName: username,
       email: null,
@@ -2674,7 +3127,7 @@ it.each([false, true])(
           })
           .expect(200)
       : await post('recovery-code').set(active).send({ password }).expect(200);
-    const reset = await identity.resetUserPassword(member.user.id);
+    const reset = await users.resetUserPassword(member.user.id);
     expect(
       (await request(server).get('/api/auth/session').set(active)).body.data,
     ).toBeNull();

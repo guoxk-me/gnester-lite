@@ -10,6 +10,8 @@ database:
   ssl: false
 # Omitted fields use development debug/pretty and production info/json.
 logging: {}
+# Keep all extensions for existing deployments. Use [] for core or a list such as [dicts, jobs].
+extensions: all
 # Omit cookieSecure and rateLimit.enabled to use the runtime mode defaults.
 scheduler:
   pollIntervalMs: 30000

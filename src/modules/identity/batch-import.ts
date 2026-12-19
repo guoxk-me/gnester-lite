@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '../../common/error-codes.js';
 import { AppError } from '../../common/app-error.js';
+import { isPostgresError } from '../../common/postgres-error.js';
 
 function invalid(message: string, field?: string): never {
   throw new AppError({
@@ -70,12 +71,7 @@ export async function importRows(
           field: Object.keys(error.fieldErrors ?? {})[0],
           message: error.safeMessage,
         });
-      } else if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === '23505'
-      ) {
+      } else if (isPostgresError(error, 'uniqueViolation')) {
         errors.push({ rowNumber, field: key, message: '记录已存在' });
       } else throw error;
     }

@@ -1,9 +1,10 @@
-import { ERROR_CODES } from '../../common/error-codes.js';
 import { createHash } from 'node:crypto';
 import { completeWrite } from '../../common/complete-write.js';
 import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type Repository } from 'typeorm';
 import { AppError } from '../../common/app-error.js';
+import { ERROR_CODES } from '../../common/error-codes.js';
 import { escapeLikePattern, isUuid } from '../../common/request-parsers.js';
 import { AnnouncementEntity } from './announcement.entity.js';
 import type {
@@ -58,29 +59,17 @@ function toAnnouncementDto(
 @Injectable()
 export class NotificationsService {
   constructor(
-    @Inject(DataSource)
-    private readonly dataSource: DataSource,
+    @InjectRepository(AnnouncementEntity)
+    private readonly announcements: Repository<AnnouncementEntity>,
+    @InjectRepository(UserNotificationEntity)
+    private readonly notifications: Repository<UserNotificationEntity>,
+    // AI modified: publishing and cancelling still need one transaction across both tables.
+    @Inject(DataSource) private readonly dataSource: DataSource,
   ) {}
-
-  private announcementsRepo(
-    manager?: EntityManager,
-  ): Repository<AnnouncementEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(
-      AnnouncementEntity,
-    );
-  }
-
-  private notificationsRepo(
-    manager?: EntityManager,
-  ): Repository<UserNotificationEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(
-      UserNotificationEntity,
-    );
-  }
 
   async getUnreadCount(userId: string): Promise<number> {
     if (!isUuid(userId)) return 0;
-    return this.notificationsRepo().count({
+    return this.notifications.count({
       where: { userId, isRead: false },
     });
   }
@@ -93,7 +82,7 @@ export class NotificationsService {
       return { records: [], total: 0, unreadCount: 0 };
     }
 
-    const qb = this.notificationsRepo()
+    const qb = this.notifications
       .createQueryBuilder('notification')
       .where('notification.user_id = :userId', { userId });
 
@@ -143,7 +132,7 @@ export class NotificationsService {
       });
     }
 
-    const entity = await this.notificationsRepo().findOne({
+    const entity = await this.notifications.findOne({
       where: { id, userId },
     });
     if (!entity) {
@@ -157,7 +146,7 @@ export class NotificationsService {
     if (!entity.isRead) {
       entity.isRead = true;
       entity.readAt = new Date();
-      await this.notificationsRepo().save(entity);
+      await this.notifications.save(entity);
     }
 
     return toNotificationDto(entity);
@@ -165,7 +154,7 @@ export class NotificationsService {
 
   async markAllAsRead(userId: string): Promise<number> {
     if (!isUuid(userId)) return 0;
-    const result = await this.notificationsRepo()
+    const result = await this.notifications
       .createQueryBuilder()
       .update(UserNotificationEntity)
       .set({ isRead: true, readAt: () => 'now()' })
@@ -183,7 +172,7 @@ export class NotificationsService {
       });
     }
 
-    const result = await this.notificationsRepo().delete({ id, userId });
+    const result = await this.notifications.delete({ id, userId });
     if (!result.affected) {
       throw new AppError({
         status: 404,
@@ -196,7 +185,7 @@ export class NotificationsService {
   async sendDirectNotification(
     input: SendDirectNotificationInput,
   ): Promise<NotificationItemDto> {
-    const repo = this.notificationsRepo();
+    const repo = this.notifications;
     const entity = repo.create({
       userId: input.userId,
       announcementId: null,
@@ -216,7 +205,7 @@ export class NotificationsService {
     query: AnnouncementListQuery,
     allowedIds?: readonly string[],
   ): Promise<AnnouncementListResult> {
-    const qb = this.announcementsRepo().createQueryBuilder('announcement');
+    const qb = this.announcements.createQueryBuilder('announcement');
     if (allowedIds)
       qb.andWhere('announcement.sender_id=ANY(:allowedIds)', { allowedIds });
 
@@ -244,7 +233,7 @@ export class NotificationsService {
     }
 
     const ids = rows.map((row) => row.id);
-    const readStats = await this.notificationsRepo()
+    const readStats = await this.notifications
       .createQueryBuilder('notification')
       .select('notification.announcement_id', 'announcementId')
       .addSelect('COUNT(*)::int', 'readCount')

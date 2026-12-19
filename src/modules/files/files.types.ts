@@ -1,3 +1,4 @@
+import type { Page, Pagination } from '../../common/pagination.js';
 import type { Readable } from 'node:stream';
 
 export const ALLOWED_FILE_MIME_TYPES = [
@@ -29,7 +30,7 @@ export interface StorageDriver {
   delete(key: string): Promise<void>;
 }
 
-export interface StoredFileDto {
+export interface StoredFileRecord {
   readonly id: string;
   readonly storageDriver: string;
   readonly originalName: string;
@@ -44,21 +45,16 @@ export interface StoredFileDto {
   readonly createdAt: string;
 }
 
-export interface StoredFileListQuery {
+export interface StoredFileListQuery extends Pagination {
   readonly keyword?: string;
   readonly category?: string;
   readonly kind?: string;
   readonly usage?: string;
   readonly id?: string;
   readonly mimePrefix?: string;
-  readonly page: number;
-  readonly pageSize: number;
 }
 
-export interface StoredFileListResult {
-  readonly records: readonly StoredFileDto[];
-  readonly total: number;
-}
+export type StoredFileListResult = Page<StoredFileRecord>;
 
 export interface UploadStoredFileInput {
   readonly operationId?: string;
@@ -71,6 +67,6 @@ export interface UploadStoredFileInput {
 }
 
 export interface StoredFileContentResult {
-  readonly file: StoredFileDto;
+  readonly file: StoredFileRecord;
   readonly stream: Readable;
 }

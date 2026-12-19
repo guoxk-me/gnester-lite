@@ -1,6 +1,7 @@
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { Inject, Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager, type Repository } from 'typeorm';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { escapeLikePattern } from '../../common/request-parsers.js';
 import { AuditLogEntity } from './audit-log.entity.js';
 import type {
@@ -31,7 +32,8 @@ function toAuditLogRecord(entity: AuditLogEntity): AuditLogRecord {
 @Injectable()
 export class AuditService {
   constructor(
-    @Inject(DataSource) private readonly dataSource: DataSource,
+    @InjectRepository(AuditLogEntity)
+    private readonly auditLogs: Repository<AuditLogEntity>,
     @InjectPinoLogger(AuditService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -45,8 +47,9 @@ export class AuditService {
     return row!.count;
   }
 
+  // AI modified: join the business transaction when supplied, including its rollback.
   private repo(manager?: EntityManager): Repository<AuditLogEntity> {
-    return (manager ?? this.dataSource.manager).getRepository(AuditLogEntity);
+    return manager?.getRepository(AuditLogEntity) ?? this.auditLogs;
   }
 
   async recordBestEffort(input: RecordAuditLogInput): Promise<void> {
@@ -101,7 +104,7 @@ export class AuditService {
     const today = new Date().toISOString().slice(0, 10);
     const start = new Date(today + 'T00:00:00Z');
     start.setUTCDate(start.getUTCDate() - days + 1);
-    const rows = await this.dataSource.query<
+    const rows = await this.auditLogs.query<
       { date: string; action: string; count: number }[]
     >(
       "SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS date,action,count(*)::int AS count FROM audit_logs WHERE created_at >= $1 AND created_at < $2 AND ($3::uuid IS NULL OR actor_user_id=$3) GROUP BY 1,action",
@@ -144,7 +147,7 @@ export class AuditService {
     actorIds?: readonly string[],
   ) {
     const windowStart = new Date(now.getTime() - 15 * 60_000);
-    const accounts = await this.dataSource.query<
+    const accounts = await this.auditLogs.query<
       {
         userId: string;
         username: string;
@@ -163,7 +166,7 @@ export class AuditService {
        FROM failures GROUP BY actor_user_id ORDER BY count(*) DESC,max(created_at) DESC`,
       [windowStart, actorIds ?? null, threshold],
     );
-    const [summary] = await this.dataSource.query<
+    const [summary] = await this.auditLogs.query<
       { failedAttempts: number; sourceIps: number }[]
     >(
       `SELECT count(*)::int AS "failedAttempts",count(DISTINCT nullif(ip_address,''))::int AS "sourceIps" FROM audit_logs
