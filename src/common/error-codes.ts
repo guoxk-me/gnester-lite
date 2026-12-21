@@ -1,5 +1,8 @@
 // AI modified: keep wire values stable across controllers, services and generated modules.
 export const ERROR_CODES = {
+  AI_NOT_FOUND: 'AI_NOT_FOUND',
+  AI_CONFLICT: 'AI_CONFLICT',
+  AI_LIMIT: 'AI_LIMIT',
   TOTP_REQUIRED: 'TOTP_REQUIRED',
   INVALID_TOTP: 'INVALID_TOTP',
   AUTHENTICATOR_UNAVAILABLE: 'AUTHENTICATOR_UNAVAILABLE',

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const moduleNames = [
+  'ai',
   'auth',
   'roles',
   'tasks',
@@ -43,6 +44,7 @@ publicFiles.add('src/modules/identity/super-admin.module.ts');
 publicFiles.add('src/modules/identity/super-admin.service.ts');
 // AI modified: entity registration exceptions must name reviewed files, not entire directories.
 const registeredEntities = new Set([
+  'src/modules/ai/ai.entity.ts',
   'src/modules/identity/account-factor.entity.ts',
   'src/modules/tasks/background-task.entity.ts',
   'src/modules/jobs/scheduled-job.entity.ts',

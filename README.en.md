@@ -23,7 +23,7 @@ pnpm start:dev
 
 ## Selecting extensions
 
-All extensions are enabled by default. Use `APP_EXTENSIONS=none pnpm start:dev` for the core API or `APP_EXTENSIONS=dicts,jobs pnpm start:dev` for core plus dictionaries and scheduled jobs. See [available extensions](docs/reference.en.md#selecting-extensions).
+Standard extensions are enabled by default. The [AI assistant](docs/reference.en.md#ai-assistant) for Gvueter requires `APP_EXTENSIONS=all,ai` and `AI_API_KEY`. Use `APP_EXTENSIONS=none pnpm start:dev` for the core API or `APP_EXTENSIONS=dicts,jobs pnpm start:dev` for core plus dictionaries and scheduled jobs. See [available extensions](docs/reference.en.md#selecting-extensions).
 
 ## Your first module
 

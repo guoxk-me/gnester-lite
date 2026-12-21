@@ -1,5 +1,7 @@
 import { Module, type DynamicModule, type Type } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
+import { AiModule } from './modules/ai/ai.module.js';
+import { AiStatusController } from './ai-status.controller.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { registerConfiguration } from './config/config.module.js';
@@ -37,6 +39,7 @@ import { SystemMonitorModule } from './modules/system-monitor/system-monitor.mod
 
 // AI modified: only enabled modules register controllers, repositories and background workers.
 const extensionModules = {
+  ai: AiModule,
   departments: DepartmentsModule,
   tasks: TasksModule,
   dicts: DictsModule,
@@ -61,7 +64,7 @@ const extensionModules = {
     SecurityModule,
     SettingsModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, AiStatusController],
   providers: [AppService, { provide: APP_FILTER, useClass: HttpErrorFilter }],
 })
 export class AppModule {

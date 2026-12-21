@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBody,
+  ApiHeader,
   ApiExtraModels,
   ApiQuery,
   ApiTags,
@@ -44,6 +45,7 @@ import type { AppAbility } from '../access/access.types.js';
 import { DepartmentsAdminService } from '../identity/departments-admin.service.js';
 import {
   CurrentAbility,
+  OperationId,
   CurrentPrincipal,
 } from '../identity/identity-param.decorators.js';
 import {
@@ -160,15 +162,22 @@ export class DepartmentsController {
 
   @RequirePermission('manage', 'Department')
   @Post('members/transfer')
+  @ApiHeader({
+    name: 'X-Operation-Id',
+    required: false,
+    schema: { type: 'string', format: 'uuid' },
+  })
   @ApiData(TransferredMembersDto, 201)
   @ApiBody({ type: TransferMembersDto })
   async transferMembers(
     @Body(schemaPipe(transferMembersSchema)) input: TransferMembersPayload,
+    @OperationId() operationId: string | undefined,
     @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
     const result = await this.departmentsAdmin.transferDepartmentMembers(
       input,
       principal,
+      operationId,
     );
     return { data: result };
   }

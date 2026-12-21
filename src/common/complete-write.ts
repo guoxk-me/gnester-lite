@@ -33,6 +33,36 @@ export async function completeWrite<T extends { id: string }>(
 ): Promise<{ saved: T; created: boolean }> {
   if (!operationId || !accountId)
     return { saved: await write(), created: true };
+  const { receipt, scope, receipts } = await lockReceipt(
+    manager,
+    accountId,
+    operation,
+    operationId,
+    fingerprint,
+  );
+  if (receipt) {
+    const saved = receipt.resourceId ? await read(receipt.resourceId) : null;
+    if (!saved)
+      throw new AppError({
+        status: 410,
+        code: ERROR_CODES.OPERATION_RESOURCE_REMOVED,
+        message: '原操作已完成，对应记录已删除',
+      });
+    return { saved, created: false };
+  }
+  const saved = await write();
+  await receipts.insert({ ...scope, fingerprint, resourceId: saved.id });
+  return { saved, created: true };
+}
+
+// AI modified: resource and bulk writes share the transaction lock and payload conflict check.
+async function lockReceipt(
+  manager: EntityManager,
+  accountId: string,
+  operation: string,
+  operationId: string,
+  fingerprint: string,
+) {
   const scope = { accountId, operation, operationId };
   await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
     JSON.stringify(scope),
@@ -46,16 +76,33 @@ export async function completeWrite<T extends { id: string }>(
         code: ERROR_CODES.OPERATION_CONTENT_CHANGED,
         message: '该操作标识已用于不同内容',
       });
-    const saved = await read(receipt.resourceId);
-    if (!saved)
-      throw new AppError({
-        status: 410,
-        code: ERROR_CODES.OPERATION_RESOURCE_REMOVED,
-        message: '原操作已完成，对应记录已删除',
-      });
-    return { saved, created: false };
   }
+  return { scope, receipt, receipts };
+}
+
+export async function completeOperation<T extends Record<string, unknown>>(
+  manager: EntityManager,
+  accountId: string,
+  operation: 'transfer-members',
+  operationId: string | undefined,
+  fingerprint: string,
+  write: () => Promise<T>,
+) {
+  if (!operationId) return { saved: await write(), created: true };
+  const { scope, receipt, receipts } = await lockReceipt(
+    manager,
+    accountId,
+    operation,
+    operationId,
+    fingerprint,
+  );
+  if (receipt?.result) return { saved: receipt.result as T, created: false };
   const saved = await write();
-  await receipts.insert({ ...scope, fingerprint, resourceId: saved.id });
+  await receipts
+    .createQueryBuilder()
+    .insert()
+    .values({ ...scope, fingerprint, result: () => ':saved' })
+    .setParameter('saved', saved)
+    .execute();
   return { saved, created: true };
 }

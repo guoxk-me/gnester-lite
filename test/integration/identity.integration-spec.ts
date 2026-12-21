@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
+import { CreateAiTables1765100000000 } from '../../src/database/migrations/1765100000000-CreateAiTables.js';
 import type { HttpConfiguration } from '../../src/config/configuration.js';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -39,7 +40,55 @@ import { UsersAdminService } from '../../src/modules/identity/users-admin.servic
 import { testConfiguration } from '../fixtures/configuration.js';
 
 const testDatabaseName = `gnester_lite_identity_${randomBytes(6).toString('hex')}`;
-const configuration = testConfiguration(testDatabaseName);
+// AI modified: exercise the real SDK and fragmented tool responses without credentials or outbound calls.
+const model = createServer(async (req, res) => {
+  let body = '';
+  for await (const chunk of req) body += String(chunk);
+  if (body.includes('response_format')) {
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: 'invalid summary' } }],
+      }),
+    );
+    return;
+  }
+  res.setHeader('content-type', 'text/event-stream');
+  const send = (delta: object, finish: string | null = null) =>
+    res.write(
+      'data: ' +
+        JSON.stringify({ choices: [{ delta, finish_reason: finish }] }) +
+        '\n\n',
+    );
+  if (body.includes('"role":"tool"') && body.includes('model-private')) {
+    send({ content: '操作完成' }, 'stop');
+  } else {
+    send({
+      reasoning_content: 'model-private',
+      tool_calls: [
+        {
+          index: 0,
+          id: 'transfer1',
+          type: 'function',
+          function: { name: 'departments_transfer_members', arguments: '{' },
+        },
+      ],
+    });
+    send(
+      { tool_calls: [{ index: 0, function: { arguments: '}' } }] },
+      'tool_calls',
+    );
+  }
+  res.end(
+    'data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":10}}\n\ndata: [DONE]\n\n',
+  );
+});
+const baseConfiguration = testConfiguration(testDatabaseName);
+const configuration: HttpConfiguration = {
+  ...baseConfiguration,
+  extensions: [...baseConfiguration.extensions, 'ai'],
+  ai: { ...baseConfiguration.ai, apiKey: '[REDACTED_SECRET]', enabled: true },
+};
 const logging = new LoggingRuntime(configuration);
 
 let maintenanceConnection: DataSource;
@@ -83,10 +132,17 @@ beforeAll(async () => {
       CreateAccountFactors1764950000000,
       ResourceTasks1765000000000,
       GuardSiteLogoReferences1765050000000,
+      CreateAiTables1765100000000,
     ],
   });
   await migrationConnection.initialize();
   await migrationConnection.runMigrations();
+  await migrationConnection.undoLastMigration();
+  expect(
+    await migrationConnection.query(
+      "SELECT to_regclass('ai_runs')::text AS name",
+    ),
+  ).toEqual([{ name: null }]);
   await migrationConnection.undoLastMigration();
   expect(
     await migrationConnection.query(
@@ -125,6 +181,13 @@ beforeAll(async () => {
   await migrationConnection.runMigrations();
   await migrationConnection.destroy();
 
+  await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
+  const address = model.address();
+  if (!address || typeof address === 'string')
+    throw new Error('No test server');
+  Object.assign(configuration.ai, {
+    baseUrl: 'http://127.0.0.1:' + address.port,
+  });
   await logging.ready();
   const moduleRef = await Test.createTestingModule({
     // AI modified: the CLI provider is a test fixture, not a dependency of the HTTP application.
@@ -191,6 +254,7 @@ async function checkExportRetry(
 }
 
 afterAll(async () => {
+  model.close();
   await application?.close();
   await logging.close();
   if (hasCreatedDatabase && maintenanceConnection?.isInitialized) {
@@ -394,6 +458,141 @@ describe('Identity real-PostgreSQL integration', () => {
       Host: '127.0.0.1:3000',
       Origin: 'http://127.0.0.1:3000',
     };
+    const aiId = randomUUID();
+    const conversation = await request(http)
+      .post('/api/ai/conversations')
+      .set(adminHeaders)
+      .send({ title: '部门管理' })
+      .expect(201);
+    const conversationPath =
+      '/api/ai/conversations/' + String(conversation.body.data.id);
+    const turn = {
+      runId: aiId,
+      mode: 'execute',
+      tools: [
+        {
+          name: 'departments_transfer_members',
+          risk: 'write',
+          description: 'Transfer',
+          parameters: { type: 'object' },
+        },
+      ],
+    };
+    const sendTurn = (input: object) =>
+      request(http)
+        .post(conversationPath + '/completions')
+        .set(adminHeaders)
+        .send({ ...turn, input })
+        .expect(200);
+    const firstTurn = await sendTurn({ kind: 'user', text: '调整研发部成员' });
+    expect(firstTurn.text).toContain('event: tool-call');
+    // AI modified: the SDK must request approval even though execution belongs to the browser.
+    expect(firstTurn.text).toMatch(/"approvalId":"[^"]+"/);
+    expect(firstTurn.text).not.toContain('model-private');
+    const stepPath = '/api/ai/runs/' + aiId;
+    const checkpoint = (status: string, fields: object = {}) =>
+      request(http)
+        .patch(stepPath)
+        .set(adminHeaders)
+        .send({
+          kind: 'steps',
+          steps: [{ status, callId: 'transfer1', ...fields }],
+        });
+    await checkpoint('succeeded').expect(409);
+    await checkpoint('approved', {
+      operationId: randomUUID(),
+      approvalKey: 'a'.repeat(64),
+    }).expect(200);
+    await checkpoint('failed').expect(200);
+    await checkpoint('succeeded', { output: { updatedCount: 1 } }).expect(200);
+    const lastTurn = await sendTurn({ kind: 'resume' });
+    expect(lastTurn.text).toContain('操作完成');
+    const detail = await request(http)
+      .get(conversationPath)
+      .set(adminHeaders)
+      .expect(200);
+    expect(detail.text).not.toContain('model-private');
+    expect(detail.body.data.runs[0]).toMatchObject({
+      status: 'completed',
+      promptTokens: 40,
+      summary: '操作完成',
+    });
+    const history = await request(http)
+      .get('/api/ai/runs')
+      .query({ q: '研发部', days: 7, toolName: 'departments_transfer_members' })
+      .set(adminHeaders)
+      .expect(200);
+    expect(history.body.data.total).toBe(1);
+    // AI modified: even a super administrator cannot read or mutate another account's run.
+    const aiDatabase = application!.get(DataSource);
+    const foreignOwner = randomUUID();
+    await aiDatabase.query(
+      'UPDATE ai_conversations SET account_id=$1 WHERE id=$2',
+      [foreignOwner, conversation.body.data.id],
+    );
+    await aiDatabase.query('UPDATE ai_runs SET account_id=$1 WHERE id=$2', [
+      foreignOwner,
+      aiId,
+    ]);
+    await request(http).get(conversationPath).set(adminHeaders).expect(404);
+    await request(http).delete(conversationPath).set(adminHeaders).expect(404);
+    await request(http).get(stepPath).set(adminHeaders).expect(404);
+    await checkpoint('rejected').expect(404);
+    expect(
+      (await request(http).get('/api/ai/runs').set(adminHeaders).expect(200))
+        .body.data.total,
+    ).toBe(0);
+    await aiDatabase.query('DELETE FROM ai_conversations WHERE account_id=$1', [
+      foreignOwner,
+    ]);
+    const quotaChat = await request(http)
+      .post('/api/ai/conversations')
+      .set(adminHeaders)
+      .send({ title: '用量上限' })
+      .expect(201);
+    const quotaPath =
+      '/api/ai/conversations/' +
+      String(quotaChat.body.data.id) +
+      '/completions';
+    const quotaRun = randomUUID();
+    const ask = (mode: string) =>
+      request(http)
+        .post(quotaPath)
+        .set(adminHeaders)
+        .send({
+          ...turn,
+          runId: quotaRun,
+          mode,
+          input: { kind: 'user', text: '用量测试' },
+        });
+    await ask('read').expect(400);
+    await aiDatabase.query(
+      'UPDATE ai_usage_daily SET prompt_tokens=2000000 WHERE account_id=$1',
+      [adminUserId],
+    );
+    await ask('execute').expect(429);
+    await aiDatabase.query(
+      'UPDATE ai_usage_daily SET prompt_tokens=0 WHERE account_id=$1',
+      [adminUserId],
+    );
+    await ask('execute').expect(200);
+    await aiDatabase.query('UPDATE ai_runs SET calls=30 WHERE id=$1', [
+      quotaRun,
+    ]);
+    await request(http)
+      .patch('/api/ai/runs/' + quotaRun)
+      .set(adminHeaders)
+      .send({
+        kind: 'steps',
+        steps: [{ callId: 'transfer1', status: 'rejected' }],
+      })
+      .expect(200);
+    const limited = await request(http)
+      .post(quotaPath)
+      .set(adminHeaders)
+      .send({ ...turn, runId: quotaRun, input: { kind: 'resume' } })
+      .expect(200);
+    expect(limited.text).toContain('"finish":"limit"');
     const jobList = await request(http)
       .get('/api/jobs')
       .set(adminHeaders)
@@ -1473,8 +1672,11 @@ describe('Identity real-PostgreSQL integration', () => {
     }
 
     // Transfer member into child department, verify includeChildren=0 vs 1 and totalUserCount
+    const transferId = randomUUID();
     const assignMemberRes = await request(http)
       .post('/api/departments/members/transfer')
+      .set('X-Operation-Id', transferId)
+      .set('X-AI-Run-Id', aiId)
       .set('Host', '127.0.0.1:3000')
       .set('Origin', 'http://127.0.0.1:3000')
       .set('Cookie', rotatedCookie)
@@ -1486,6 +1688,22 @@ describe('Identity real-PostgreSQL integration', () => {
       .expect(201);
     expect(assignMemberRes.body.data.updatedCount).toBe(1);
 
+    const repeatTransfer = (targetDepartmentId: string) =>
+      request(http)
+        .post('/api/departments/members/transfer')
+        .set(adminHeaders)
+        .set('X-Operation-Id', transferId)
+        .send({ userIds: [memberId], targetDepartmentId });
+    expect((await repeatTransfer(qaAutoDeptId).expect(201)).body.data).toEqual(
+      assignMemberRes.body.data,
+    );
+    await repeatTransfer(qaDeptId).expect(409);
+    expect(
+      await jobsDatabase.query(
+        "SELECT id FROM audit_logs WHERE detail->>'aiRunId'=$1",
+        [aiId],
+      ),
+    ).toHaveLength(1);
     const directOnlyMembers = await request(http)
       .get(`/api/departments/${qaDeptId}/users?includeChildren=0`)
       .set('Cookie', rotatedCookie)
@@ -2465,6 +2683,7 @@ describe('Identity real-PostgreSQL integration', () => {
           .expect(201)
       ).body.data;
       const headers = await signIn(username, created.temporaryPassword);
+      await request(server).get('/api/ai/runs').set(headers).expect(403);
       const file = (
         await request(server)
           .post('/api/files/upload')
@@ -2840,6 +3059,45 @@ it('removes only finished job runs older than the history retention period', asy
   expect(remaining.map((row) => row.id).sort()).toEqual(
     [recent, active].sort(),
   );
+});
+
+// AI modified: a confirmed write may have succeeded just before the browser disconnected.
+it('retains a write receipt until its interrupted AI task has settled', async () => {
+  const db = application!.get(DataSource);
+  const accountId = randomUUID(),
+    operationId = randomUUID(),
+    runId = randomUUID();
+  await db.query(
+    `WITH chat AS (
+       INSERT INTO ai_conversations(account_id, title) VALUES ($1, '调动测试') RETURNING id
+     ), task AS (
+       INSERT INTO ai_runs(id, conversation_id, account_id, goal, mode, status)
+       SELECT $2, id, $1, '调动成员', 'execute', 'waiting' FROM chat RETURNING id
+     )
+     INSERT INTO ai_run_steps(run_id, seq, call_id, tool_name, risk, arguments, operation_id, status, approved_at)
+       SELECT id, 1, 'transfer', 'departments_transfer_members', 'write', '{}', $3, 'approved', now() FROM task`,
+    [accountId, runId, operationId],
+  );
+  await db.query(
+    `INSERT INTO completed_writes(account_id, operation, operation_id, fingerprint, created_at)
+     VALUES ($1, 'transfer-members', $2, 'confirmed', now() - interval '8 days')`,
+    [accountId, operationId],
+  );
+  const policy = {
+    sessionsDays: 7,
+    writesDays: 7,
+    auditDays: 0,
+    dryRun: false,
+  };
+  expect((await cleanExpiredRecords(db, policy)).completed_writes).toBe(0);
+  await db.query(
+    "UPDATE ai_runs SET status='cancelled', finished_at=now() WHERE id=$1",
+    [runId],
+  );
+  expect((await cleanExpiredRecords(db, policy)).completed_writes).toBe(1);
+  await db.query('DELETE FROM ai_conversations WHERE account_id=$1', [
+    accountId,
+  ]);
 });
 
 it('keeps recent receipts and audits and can preview and retry cleanup', async () => {

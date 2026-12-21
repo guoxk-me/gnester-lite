@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, PrimaryColumn } from 'typeorm';
 
-// AI modified: keep only the fingerprint and resource reference after a confirmed write.
+// AI modified: batch operations have a small receipt instead of a resource reference.
 @Entity('completed_writes')
 export class CompletedWrite {
   // AI modified: retention starts when the write and its receipt commit together.
@@ -19,6 +19,8 @@ export class CompletedWrite {
   @Column({ type: 'varchar', length: 64 })
   fingerprint!: string;
 
-  @Column({ name: 'resource_id', type: 'uuid' })
-  resourceId!: string;
+  @Column({ name: 'resource_id', type: 'uuid', nullable: true })
+  resourceId!: string | null;
+  @Column({ type: 'jsonb', nullable: true })
+  result!: Record<string, unknown> | null;
 }

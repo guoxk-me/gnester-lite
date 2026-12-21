@@ -10,7 +10,7 @@ export function registerImportBodyLimit(
       /^application\/json(?:;|$)/i.test(
         request.headers['content-type'] ?? '',
       ) &&
-      /^\/api\/(?:users\/import|dicts\/types\/[^/]+\/items\/import)\/?$/.test(
+      /^\/api\/(?:ai\/conversations\/[^/]+\/completions|users\/import|dicts\/types\/[^/]+\/items\/import)\/?$/.test(
         (request.url ?? '').split('?')[0]!,
       ),
   });

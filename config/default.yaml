@@ -10,7 +10,7 @@ database:
   ssl: false
 # Omitted fields use development debug/pretty and production info/json.
 logging: {}
-# Keep all extensions for existing deployments. Use [] for core or a list such as [dicts, jobs].
+# Keep standard extensions for existing deployments. Use [] for core or a list such as [dicts, jobs].
 extensions: all
 # Omit cookieSecure and rateLimit.enabled to use the runtime mode defaults.
 scheduler:
@@ -20,3 +20,13 @@ rateLimit:
   loginMax: 20
   uploadMax: 30
   writeMax: 120
+
+# AI modified: the model gateway requires explicit opt-in via APP_EXTENSIONS=all,ai.
+ai:
+  baseUrl: https://api.deepseek.com
+  model: deepseek-flash
+  maxRequestsPerMinute: 60
+  maxModelCallsPerRun: 30
+  maxOutputTokens: 4096
+  dailyTokenLimitPerAccount: 2000000
+  requestTimeoutMs: 120000

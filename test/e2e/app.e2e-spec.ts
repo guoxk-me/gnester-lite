@@ -138,6 +138,7 @@ describe('HTTP foundation', () => {
   });
   // AI modified: verify real Nest registrations and their Swagger surface for each supported extension.
   const extensionRoutes = {
+    ai: '/api/ai/conversations',
     departments: '/api/departments/tree',
     tasks: '/api/tasks',
     dicts: '/api/dicts/types',

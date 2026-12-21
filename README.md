@@ -23,7 +23,7 @@ pnpm start:dev
 
 ## 选择扩展
 
-默认启用全部扩展，兼容现有项目。搭配 Lite 前端可用 `APP_EXTENSIONS=none pnpm start:dev` 启动核心功能。需要字典和定时任务时用 `APP_EXTENSIONS=dicts,jobs pnpm start:dev`。参阅[扩展清单](docs/reference.md#选择扩展)。
+默认启用常规扩展。完整版 Gvueter 的 [AI 助手](docs/reference.md#ai-助手) 需要显式设置 `APP_EXTENSIONS=all,ai` 和 `AI_API_KEY`。搭配 Lite 前端可用 `APP_EXTENSIONS=none pnpm start:dev` 启动核心功能。需要字典和定时任务时用 `APP_EXTENSIONS=dicts,jobs pnpm start:dev`。参阅[扩展清单](docs/reference.md#选择扩展)。
 
 ## 第一个业务模块
 

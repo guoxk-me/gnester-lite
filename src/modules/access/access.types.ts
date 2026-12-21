@@ -15,6 +15,7 @@ export type AppAction = (typeof APP_ACTIONS)[number];
 
 export const APP_SUBJECTS = [
   'all',
+  'Ai',
   'Components',
   'User',
   'Role',
@@ -44,6 +45,13 @@ export interface PermissionCatalogItem extends PermissionGrant {
 
 // User / Role / global Session remain @SuperAdminOnly(); operational modules are grantable via CASL.
 export const PERMISSION_CATALOG: readonly PermissionCatalogItem[] = [
+  {
+    key: 'read:Ai',
+    action: 'read',
+    subject: 'Ai',
+    label: '使用 AI 助手',
+    group: 'AI 助手',
+  },
   {
     key: 'read:Components',
     action: 'read',

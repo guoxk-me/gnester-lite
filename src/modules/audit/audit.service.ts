@@ -1,3 +1,4 @@
+import { aiAudit } from '../../common/ai-audit.js';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -80,7 +81,9 @@ export class AuditService {
       status: input.status,
       ipAddress: (input.ipAddress ?? '').slice(0, 64),
       userAgent: (input.userAgent ?? '').slice(0, 255),
-      detail: input.detail ?? {},
+      detail: aiAudit.getStore()
+        ? { ...input.detail, aiRunId: aiAudit.getStore() }
+        : (input.detail ?? {}),
     };
     // AI modified: order failures and resets by the database clock after acquiring the account lock.
     // PostgreSQL's default now() dates concurrent attempts at transaction start, before the wait.

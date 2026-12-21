@@ -17,6 +17,7 @@ export function registerConfiguration(
     load.push(
       () => ({ mode, authenticatorKey }),
       registerAs('http', () => configuration.http),
+      registerAs('ai', () => configuration.ai),
       registerAs('auth', () => Object.freeze({ authenticatorKey })),
       registerAs('storage', () => configuration.storage),
       registerAs('extensions', () => configuration.extensions),

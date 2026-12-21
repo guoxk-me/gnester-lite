@@ -25,7 +25,9 @@ const configuration = readConfiguration({
   entry: 'http',
   variables: {
     NODE_ENV: 'test',
-    APP_EXTENSIONS: values.extensions,
+    // AI modified: the offline snapshot documents opt-in routes without live credentials.
+    APP_EXTENSIONS: values.extensions ?? 'all,ai',
+    AI_API_KEY: 'unused-for-export',
     DATABASE_PASSWORD: 'unused-for-export',
     LOG_FORMAT: 'json',
   },

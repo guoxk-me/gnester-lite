@@ -13,7 +13,7 @@ flowchart LR
 
 ## Selecting extensions
 
-The default `all` enables the complete API used by `gvueter`. Run `APP_EXTENSIONS=none pnpm start:dev` for the core API used by `gvueter-lite`. Core includes health checks, authentication, sessions, users, roles, login security, audit logs, settings, upload and file content. Existing department scopes, authenticator challenges, recovery codes and file references remain active.
+The default `all` enables the standard API used by `gvueter`. Run `APP_EXTENSIONS=none pnpm start:dev` for the core API used by `gvueter-lite`. Core includes health checks, authentication, sessions, users, roles, login security, audit logs, settings, upload and file content. Existing department scopes, authenticator challenges, recovery codes and file references remain active.
 
 Use `extensions: []` or a list such as `extensions: [dicts, jobs]` in [default.yaml](../config/default.yaml). `APP_EXTENSIONS` replaces the list with `all`, `none` or comma-separated names. HTTP and database commands reject unknown names, duplicates and blank values. Restart all instances after changing the list.
 
@@ -24,7 +24,17 @@ Use `extensions: []` or a list such as `extensions: [dicts, jobs]` in [default.y
 - `tasks` enables the export queue and worker independently of scheduled jobs and notifications. Finish pending work before disabling it. Polling resumes when enabled again.
 - `file-management` adds listing, statistics, references and deletion. S3 uses the independent storage configuration. Keep credentials for historical objects when switching to local uploads.
 
-[AppModule](../src/app.module.ts) selects the active controllers and providers. Entity registration, migrations and permission definitions remain shared. Swagger reflects the selected API. Offline export uses YAML defaults. After building, run `node dist/commands/openapi-export.js --extensions none --out dist/openapi-core.json` to inspect core separately.
+[AppModule](../src/app.module.ts) selects the active controllers and providers. Entity registration, migrations and permission definitions remain shared. Swagger reflects the selected API. Offline export includes `all,ai` by default. After building, run `node dist/commands/openapi-export.js --extensions none --out dist/openapi-core.json` to inspect core separately.
+
+## AI assistant
+
+Run migrations and configure `APP_EXTENSIONS=all,ai` and a server-only `AI_API_KEY` to enable the assistant. The default is DeepSeek at `https://api.deepseek.com` with `deepseek-flash`. To select a compatible Chat Completions service, set `AI_BASE_URL`, `AI_MODEL` and optionally `AI_SUMMARY_MODEL`. See [default.yaml](../config/default.yaml) for output, request and daily usage limits. Usage is settled from provider responses on UTC days. If the extension is enabled, the server requires the key at startup.
+
+The [Vercel AI SDK adapter](../src/modules/ai/providers/ai-sdk.provider.ts) connects directly to the configured endpoint. It requires no Vercel account or gateway. The optional `AI_PROVIDER` defaults to `deepseek` for `api.deepseek.com`, `openai` for `api.openai.com` and `openai-compatible` for other hosts. For OpenAI, set `AI_PROVIDER=openai` and specify a Chat Completions model in `AI_MODEL`. The default OpenAI endpoint is `https://api.openai.com/v1`. For a proxy, set `AI_BASE_URL` and select the adapter with `AI_PROVIDER`.
+
+`ToolLoopAgent` uses server-side history for each turn. The SSE `tool-call` event includes an `approvalId` for writes. The browser requests approval for the exact tool and arguments, records the outcome and continues the conversation. Reopen the assistant to resume after closing the page.
+
+Signed-in clients can query `GET /api/ai/status`. All other assistant routes require `read:Ai` and enforce ownership, including for super administrators. The browser submits approved writes to existing APIs under the user's own permissions and data scope. Keep SSE buffering disabled. The provider receives user requests, page context and filtered tool outputs. PostgreSQL stores each conversation, tool arguments and outcomes. Deleting a conversation preserves audit records and usage totals. History search works without the optional `pg_trgm` index.
 
 ## API capabilities
 

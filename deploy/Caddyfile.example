@@ -1,7 +1,7 @@
 {$ADMIN_DOMAIN} {
 	encode zstd gzip
 
-	@stream path /api/notifications/stream
+	@stream path /api/notifications/stream /api/ai/conversations/*/completions
 	handle @stream {
 		reverse_proxy 127.0.0.1:3001 {
 			flush_interval -1

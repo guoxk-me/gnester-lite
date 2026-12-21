@@ -15,7 +15,7 @@ flowchart LR
 
 ## 选择扩展
 
-默认启用全部扩展，已有部署和完整版 `gvueter` 可以沿用原配置。搭配 `gvueter-lite` 时可以只启动核心，或按项目需要添加扩展。
+默认启用常规扩展，已有部署和完整版 `gvueter` 可以沿用原配置。搭配 `gvueter-lite` 时可以只启动核心，或按项目需要添加扩展。
 
 ```sh
 APP_EXTENSIONS=none pnpm start:dev
@@ -29,6 +29,7 @@ APP_EXTENSIONS=dicts,imports,dashboard pnpm start:dev
 
 | 扩展              | 启用的能力                                                                 |
 | ----------------- | -------------------------------------------------------------------------- |
+| `ai`              | 可选模型网关、会话、任务历史和用量统计。需显式启用。                       |
 | `departments`     | 部门树与成员管理。关闭后，已有部门归属和角色数据范围仍有效。               |
 | `dicts`           | 字典类型、字典项与选项查询                                                 |
 | `imports`         | 批量导入用户。同时启用 `dicts` 可导入字典项。                              |
@@ -40,6 +41,21 @@ APP_EXTENSIONS=dicts,imports,dashboard pnpm start:dev
 | `system-monitor`  | 进程、数据库和存储监控                                                     |
 
 [AppModule](../src/app.module.ts) 按清单注册路由和服务。切换扩展保留权限目录、实体和迁移历史，无需变更数据库结构。关闭 `jobs` 前安排好过期记录清理。关闭 `tasks` 前先处理排队中的导出，重新启用时会恢复轮询。S3 由 [存储配置](../src/config/storage.config.ts) 独立控制，保留旧桶配置即可在本地上传模式下读取历史对象。
+
+## AI 助手
+
+`GET /api/ai/status` 对已登录用户返回开关和模型名。`all` 保持原有扩展集合。使用完整版 Gvueter 时，先应用仓库迁移，再给后端进程注入 `APP_EXTENSIONS=all,ai` 和 `AI_API_KEY`。启用后缺少密钥会拒绝启动。普通账号还需 `read:Ai`，成员调动和定向通知分别校验 `manage:Department`、`manage:Announcement` 和原有数据范围。关闭扩展后保留历史。
+
+默认地址为 `https://api.deepseek.com`，默认模型为 `deepseek-flash`。可以用 `AI_BASE_URL`、`AI_MODEL` 和 `AI_SUMMARY_MODEL` 指定支持 Chat Completions、流式工具调用和 JSON 输出的服务。仅允许 HTTPS 或本机回环 HTTP。密钥只由服务端读取。上线前核对模型提供方的数据处理要求，任务文本、当前页面信息和必要的工具结果会发送给服务商。
+
+[模型适配器](../src/modules/ai/providers/ai-sdk.provider.ts) 使用 Vercel AI SDK 直连指定服务，无需 Vercel 账号或网关。`AI_PROVIDER` 可选。`api.deepseek.com` 和 `api.openai.com` 分别使用 `deepseek` 和 `openai`，其他地址默认使用 `openai-compatible`。使用 OpenAI 时设置 `AI_PROVIDER=openai` 和 `AI_MODEL`，默认连接 `https://api.openai.com/v1`。使用代理时通过 `AI_BASE_URL` 指定地址，可用 `AI_PROVIDER` 明确选择适配器。
+
+`ToolLoopAgent` 从服务端历史生成当前轮的回复和工具请求。浏览器负责展示预览、收集确认和调用业务接口，关闭页面后需要重新打开助手继续。
+
+- 配额见 [默认配置](../config/default.yaml) 的 `ai` 段。默认每次任务最多 30 次模型调用，包含摘要。单次最多输出 4096 个 token。每个账号每分钟最多发起 60 轮，按 UTC 日期累计提供方返回的输入和输出用量。默认每日 200 万 token，达到后拒绝下一轮。最后一轮的实际输入在响应后才可结算。
+- `POST /api/ai/conversations/:id/completions` 通过 SSE 返回文本、工具调用和结束状态。写入工具的 `tool-call` 事件附带 `approvalId`，用于关联确认请求，实际确认仍绑定工具名和参数。`PATCH /api/ai/runs/:id` 记录确认、逐步结果或停止请求。网关不代替用户提交业务写入。业务请求携带 `X-Operation-Id` 和 `X-AI-Run-Id`，后者仅用于审计关联。
+- 会话、任务、工具参数及结果保存在 PostgreSQL。包括超级管理员在内，每个账号只能访问自己的历史。删除会话会级联删除消息、步骤和任务，保留审计和每日用量。迁移尝试开启 `pg_trgm`，权限或扩展缺失时仍可用 `ILIKE` 查询。
+- 代理必须透传流式响应。见 [Caddy 示例](../deploy/Caddyfile.example)。摘要失败时保留任务原文和回复片段。
 
 ## 已实现 API 概览
 
@@ -366,7 +382,7 @@ pnpm verify:all   # 上述全部 + 真实隔离数据库、迁移和 ESM 启停
 
 `pnpm run openapi:export` 在离线模式重新生成快照。CI 通过 `pnpm run openapi:check` 比对快照，运行时无需连接数据库。要输出到其他位置，可在构建后执行 `node dist/commands/openapi-export.js --out <path>`。
 
-离线导出默认读取 YAML，忽略开发环境的 `.env` 和进程中的业务配置。构建后使用 `--extensions` 和 `--out` 单独核对精简契约，保留仓库的默认快照。
+离线导出默认覆盖 `all,ai` 路由，忽略开发环境的 `.env` 和进程中的业务配置。构建后使用 `--extensions` 和 `--out` 单独核对精简契约，保留仓库的默认快照。
 
 ```sh
 pnpm build

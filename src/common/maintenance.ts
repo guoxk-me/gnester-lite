@@ -8,7 +8,12 @@ export interface RetentionPolicy {
 }
 const predicates = {
   sessions: 'LEAST(idle_expires_at, absolute_expires_at, revoked_at) < $1',
-  completed_writes: 'created_at < $1',
+  // AI modified: keep receipts that a disconnected client still needs to finish a confirmed step.
+  completed_writes: `created_at < $1 AND NOT EXISTS (
+    SELECT 1 FROM ai_run_steps s JOIN ai_runs r ON r.id=s.run_id
+    WHERE s.operation_id=completed_writes.operation_id AND r.account_id=completed_writes.account_id
+    AND s.finished_at IS NULL AND r.finished_at IS NULL
+  )`,
   audit_logs: 'created_at < $1',
   scheduled_job_runs: "finished_at < $1 AND status <> 'running'",
 } as const;

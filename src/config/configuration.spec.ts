@@ -370,3 +370,43 @@ describe('HTTP deployment and S3 configuration', () => {
     expect(() => read(credentials)).toThrow('storage.s3');
   });
 });
+
+it('keeps AI opt-in and requires model credentials only for the enabled server', () => {
+  expect(read().extensions).not.toContain('ai');
+  expect(() => read({ APP_EXTENSIONS: 'all,ai' })).toThrow('AI_API_KEY');
+  const config = read({
+    APP_EXTENSIONS: 'all,ai',
+    AI_API_KEY: secret,
+    AI_MODEL: 'custom',
+  });
+  expect(config.extensions).toEqual([...read().extensions, 'ai']);
+  expect(config.ai.summaryModel).toBe('custom');
+  expect(config.ai.provider).toBe('deepseek');
+  const openai = {
+    APP_EXTENSIONS: 'ai',
+    AI_API_KEY: secret,
+    AI_PROVIDER: 'openai',
+  };
+  expect(() => read(openai)).toThrow('AI_MODEL');
+  expect(read({ ...openai, AI_MODEL: 'custom' }).ai).toMatchObject({
+    provider: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'custom',
+    summaryModel: 'custom',
+  });
+  expect(read({ AI_BASE_URL: 'https://api.openai.com/v1' }).ai.provider).toBe(
+    'openai',
+  );
+  const proxy = { AI_BASE_URL: 'https://models.example.org/v1' };
+  expect(read({ ...proxy, AI_PROVIDER: 'openai' }).ai.baseUrl).toBe(
+    proxy.AI_BASE_URL,
+  );
+  expect(read(proxy).ai.provider).toBe('openai-compatible');
+  expect(read({ ...proxy, AI_PROVIDER: 'deepseek' }).ai.provider).toBe(
+    'deepseek',
+  );
+  expect(() => read({ AI_PROVIDER: 'unknown' })).toThrow('AI_PROVIDER');
+  expect(read({ APP_EXTENSIONS: 'ai', AI_API_KEY: secret }).extensions).toEqual(
+    ['ai'],
+  );
+});

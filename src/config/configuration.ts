@@ -5,6 +5,7 @@ import { parseEnv } from 'node:util';
 import type { ConfigType } from '@nestjs/config';
 import { parseDocument, visit } from 'yaml';
 import { z } from 'zod';
+import { aiConfig, aiDefaults, type AiConfiguration } from './ai.config.js';
 import { authConfig } from './auth.config.js';
 import { databaseConfig, databaseDefaults } from './database.config.js';
 import { extensionsConfig, extensionDefaults } from './extensions.config.js';
@@ -31,6 +32,7 @@ export interface DatabaseEntryConfiguration {
   readonly database: DatabaseConfiguration;
 }
 export interface HttpConfiguration extends DatabaseEntryConfiguration {
+  readonly ai: AiConfiguration;
   readonly authenticatorKey?: string;
   readonly http: NonNullable<ConfigType<typeof httpConfig>>;
   readonly extensions: ConfigType<typeof extensionsConfig>;
@@ -46,6 +48,7 @@ interface ConfigurationInput {
 
 // AI modified: validate every YAML section before applying overrides, including unused defaults.
 const yamlDefaults = z.strictObject({
+  ai: aiDefaults.prefault({}),
   http: httpDefaults.prefault({}),
   database: databaseDefaults.prefault({}),
   logging: loggingDefaults.prefault({}),
@@ -150,6 +153,7 @@ export function readConfiguration(
     http,
     ...auth,
     extensions,
+    ai: aiConfig(env, defaults.ai, extensions.includes('ai')),
     scheduler,
     rateLimit,
     storage,

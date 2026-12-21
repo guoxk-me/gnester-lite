@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { completeOperation } from '../../common/complete-write.js';
 import { ERROR_CODES } from '../../common/error-codes.js';
 import { checkDepartment, checkOwner } from './data-scope.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -208,6 +210,7 @@ export class DepartmentsAdminService {
       readonly targetDepartmentId: string | null;
     },
     actor: AuthenticatedPrincipal,
+    operationId?: string,
   ): Promise<{
     readonly updatedCount: number;
     readonly targetDepartmentId: string | null;
@@ -223,63 +226,79 @@ export class DepartmentsAdminService {
       throw AppError.validation('请选择 1 至 100 名成员进行部门调整');
     }
 
-    const { updatedCount, targetDepartment } =
-      await this.dataSource.transaction(async (manager) => {
-        let resolvedDepartment: DepartmentRecord | null = null;
-        if (input.targetDepartmentId !== null) {
-          resolvedDepartment = await this.departments.findById(
-            input.targetDepartmentId,
-            manager,
-          );
-          if (!resolvedDepartment) {
+    // AI modified: persist the exact transfer count atomically, including when a connection drops.
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([[...uniqueIds].sort(), input.targetDepartmentId]))
+      .digest('hex');
+    const { saved, created } = await this.dataSource.transaction((manager) =>
+      completeOperation(
+        manager,
+        actor.user.id,
+        'transfer-members',
+        operationId,
+        fingerprint,
+        async () => {
+          let resolvedDepartment: DepartmentRecord | null = null;
+          if (input.targetDepartmentId !== null) {
+            resolvedDepartment = await this.departments.findById(
+              input.targetDepartmentId,
+              manager,
+            );
+            if (!resolvedDepartment) {
+              throw new AppError({
+                status: 400,
+                code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
+                message: '目标部门不存在',
+              });
+            }
+          }
+          const foundUsers = await this.users.findByIds(uniqueIds, manager);
+          if (foundUsers.size !== uniqueIds.length) {
             throw new AppError({
-              status: 400,
-              code: ERROR_CODES.DEPARTMENT_NOT_FOUND,
-              message: '目标部门不存在',
+              status: 404,
+              code: ERROR_CODES.USER_NOT_FOUND,
+              message: '部分所选用户不存在',
             });
           }
-        }
-        const foundUsers = await this.users.findByIds(uniqueIds, manager);
-        if (foundUsers.size !== uniqueIds.length) {
-          throw new AppError({
-            status: 404,
-            code: ERROR_CODES.USER_NOT_FOUND,
-            message: '部分所选用户不存在',
-          });
-        }
-        const count = await this.users.updateUsersDepartment(
-          uniqueIds,
-          resolvedDepartment?.id ?? null,
-          manager,
-        );
-        return { updatedCount: count, targetDepartment: resolvedDepartment };
+          const count = await this.users.updateUsersDepartment(
+            uniqueIds,
+            resolvedDepartment?.id ?? null,
+            manager,
+          );
+
+          return {
+            updatedCount: count,
+            targetDepartmentId: resolvedDepartment?.id ?? null,
+            targetDepartmentName: resolvedDepartment?.name ?? null,
+            targetDepartmentCode: resolvedDepartment?.code ?? null,
+          };
+        },
+      ),
+    );
+    const { targetDepartmentCode, ...transfer } = saved;
+    const { updatedCount, targetDepartmentId, targetDepartmentName } = transfer;
+    if (created)
+      await this.audit.recordBestEffort({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        actorDisplayName: actor.user.displayName,
+        action: 'admin.department_members_transferred',
+        targetType: 'department',
+        targetId: targetDepartmentId ?? 'unassigned',
+        targetLabel: targetDepartmentId
+          ? `${targetDepartmentName} (${targetDepartmentCode})`
+          : '未分配部门',
+        status: 'success',
+        ipAddress: actor.session.ipAddress,
+        userAgent: actor.session.userAgent,
+        detail: {
+          userIds: uniqueIds,
+          updatedCount,
+          targetDepartmentId: targetDepartmentId ?? null,
+        },
       });
 
-    await this.audit.recordBestEffort({
-      actorUserId: actor.user.id,
-      actorUsername: actor.user.username,
-      actorDisplayName: actor.user.displayName,
-      action: 'admin.department_members_transferred',
-      targetType: 'department',
-      targetId: targetDepartment?.id ?? 'unassigned',
-      targetLabel: targetDepartment
-        ? `${targetDepartment.name} (${targetDepartment.code})`
-        : '未分配部门',
-      status: 'success',
-      ipAddress: actor.session.ipAddress,
-      userAgent: actor.session.userAgent,
-      detail: {
-        userIds: uniqueIds,
-        updatedCount,
-        targetDepartmentId: targetDepartment?.id ?? null,
-      },
-    });
-
-    return {
-      updatedCount,
-      targetDepartmentId: targetDepartment?.id ?? null,
-      targetDepartmentName: targetDepartment?.name ?? null,
-    };
+    return transfer;
   }
 
   async reorderDepartment(

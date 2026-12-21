@@ -1,6 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import type { DataSourceOptions } from 'typeorm';
 import type { DatabaseConfiguration } from '../config/configuration.js';
+import {
+  AiConversation,
+  AiRun,
+  AiMessage,
+  AiRunStep,
+  AiUsageDaily,
+} from '../modules/ai/ai.entity.js';
 import { BackgroundTaskEntity } from '../modules/tasks/background-task.entity.js';
 import { ScheduledJobEntity } from '../modules/jobs/scheduled-job.entity.js';
 import { ScheduledJobRunEntity } from '../modules/jobs/scheduled-job-run.entity.js';
@@ -48,6 +55,11 @@ export function configureDatabase(
 function databaseSchema() {
   return {
     entities: [
+      AiConversation,
+      AiRun,
+      AiMessage,
+      AiRunStep,
+      AiUsageDaily,
       BackgroundTaskEntity,
       ScheduledJobEntity,
       ScheduledJobRunEntity,
