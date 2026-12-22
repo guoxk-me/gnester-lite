@@ -5,7 +5,13 @@ import { ERROR_CODES } from '../../common/error-codes.js';
 import { escapeLikePattern } from '../../common/request-parsers.js';
 import type { Pagination } from '../../common/pagination.js';
 import { AiConversation, AiMessage, AiRun, AiRunStep } from './ai.entity.js';
-import type { Checkpoint, HistoryQuery, StepUpdate, Turn } from './ai.types.js';
+import type {
+  Checkpoint,
+  HistoryQuery,
+  StepUpdate,
+  TokenUsage,
+  Turn,
+} from './ai.types.js';
 import type { Completion } from './providers/chat-provider.js';
 
 function missing(): never {
@@ -68,7 +74,14 @@ export class AiHistoryService {
       (await manager.findOneBy(AiConversation, { id, accountId })) ?? missing();
     const messages = await manager.find(AiMessage, {
       where: { conversationId: id, role: In(['user', 'assistant']) },
-      select: { id: true, role: true, content: true, runId: true, seq: true },
+      select: {
+        id: true,
+        role: true,
+        content: true,
+        runId: true,
+        seq: true,
+        toolCalls: true,
+      },
       order: { seq: 'ASC' },
     });
     const runs = await manager.find(AiRun, {
@@ -80,7 +93,13 @@ export class AiHistoryService {
       order: { seq: 'ASC' },
     });
     return Object.assign(conversation, {
-      messages,
+      // AI modified: link text and tool batches without exposing model arguments or reasoning.
+      messages: messages.map(({ toolCalls, ...row }) => ({
+        ...row,
+        ...(toolCalls?.length
+          ? { toolCallIds: toolCalls.map((call) => call.callId) }
+          : {}),
+      })),
       runs: runs.map((run) =>
         Object.assign(run, {
           steps: steps.filter((step) => step.runId === run.id),
@@ -219,7 +238,8 @@ export class AiHistoryService {
       lock: { mode: 'pessimistic_write' },
     });
     const runId = turn.runId;
-    let seq = await manager.countBy(AiMessage, { conversationId: id });
+    let seq =
+      (await manager.maximum(AiMessage, 'seq', { conversationId: id })) ?? 0;
     let run: AiRun;
     if (turn.input.kind === 'user') {
       if (active || (await manager.existsBy(AiRun, { id: runId }))) conflict();
@@ -285,6 +305,8 @@ export class AiHistoryService {
       .createQueryBuilder('m')
       .addSelect('m.reasoningContent')
       .where('m.conversation_id = :id AND m.run_id = :runId', { id, runId })
+      // AI modified: keep interrupted text available to readers but never feed an unfinished answer to the model.
+      .andWhere("(m.role <> 'assistant' OR m.tool_calls IS NOT NULL)")
       .orderBy('m.seq', 'ASC')
       .getMany();
     const remaining = 30 - messages.length;
@@ -305,27 +327,101 @@ export class AiHistoryService {
         .getMany();
       messages.unshift(...previous.reverse());
     }
-    return { run, messages, seq };
+    return { run, messages };
   }
+  // AI modified: the cancel checkpoint can arrive on either side of the SSE disconnect.
+  async interrupt(
+    run: AiRun,
+    text: string,
+    usage: TokenUsage,
+    extraCalls: number,
+  ) {
+    await this.db.transaction(async (manager) => {
+      // Take locks in the same order as begin(), including when a retry races a late disconnect.
+      const conversation = await manager.findOne(AiConversation, {
+        where: { id: run.conversationId, accountId: run.accountId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!conversation) return;
+      const current = await manager.findOne(AiRun, {
+        where: {
+          id: run.id,
+          conversationId: conversation.id,
+          calls: run.calls,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current || !['running', 'cancelled'].includes(current.status))
+        return;
+      if (
+        current.status === 'cancelled' &&
+        run.status !== 'interrupted' &&
+        (await manager.existsBy(AiMessage, {
+          runId: run.id,
+          role: 'assistant',
+          toolCalls: IsNull(),
+        }))
+      )
+        return;
+      await manager.update(AiRun, run.id, {
+        status: current.status === 'cancelled' ? 'cancelled' : 'interrupted',
+        calls: run.calls + extraCalls,
+        promptTokens: current.promptTokens + usage.promptTokens,
+        completionTokens: current.completionTokens + usage.completionTokens,
+      });
+      if (text) await this.appendMessage(manager, run, text);
+    });
+  }
+
+  private async appendMessage(
+    manager: EntityManager,
+    run: AiRun,
+    text: string,
+    toolReply?: Completion,
+  ) {
+    const conversationId = run.conversationId;
+    // AI modified: allocate the sequence under the conversation lock even if a new turn started after cancellation.
+    await manager.update(AiConversation, conversationId, {
+      updatedAt: new Date(),
+    });
+    // AI modified: replace the partial only when new text or a complete tool batch is ready.
+    if (
+      run.status === 'interrupted' ||
+      (run.status === 'running' && run.calls > 1)
+    )
+      await manager.delete(AiMessage, {
+        runId: run.id,
+        role: 'assistant',
+        toolCalls: IsNull(),
+      });
+    const seq =
+      (await manager.maximum(AiMessage, 'seq', { conversationId })) ?? 0;
+    const message = manager.create(AiMessage, {
+      conversationId,
+      runId: run.id,
+      seq: seq + 1,
+      role: 'assistant',
+      content: text,
+      reasoningContent: toolReply?.reasoning ?? null,
+    });
+    message.toolCalls = toolReply?.calls ?? null;
+    await manager.save(message);
+  }
+
   async saveReply(
     manager: EntityManager,
     run: AiRun,
-    seq: number,
     turn: Turn,
     reply: Completion,
   ) {
-    const conversationId = run.conversationId,
-      runId = run.id;
-    const message = manager.create(AiMessage, {
-      conversationId,
-      runId,
-      seq: seq + 1,
-      role: 'assistant',
-      content: reply.text,
-      reasoningContent: reply.calls.length ? reply.reasoning : null,
-    });
-    message.toolCalls = reply.calls.length ? reply.calls : null;
-    await manager.save(message);
+    const runId = run.id;
+    await this.appendMessage(
+      manager,
+      run,
+      reply.text,
+      reply.calls.length ? reply : undefined,
+    );
+    if (!reply.calls.length) return;
     let stepNumber = await manager.countBy(AiRunStep, { runId });
     for (const call of reply.calls) {
       const risk =
@@ -340,8 +436,5 @@ export class AiHistoryService {
       step.arguments = call.arguments;
       await manager.save(step);
     }
-    await manager.update(AiConversation, conversationId, {
-      updatedAt: new Date(),
-    });
   }
 }

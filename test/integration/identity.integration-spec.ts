@@ -41,6 +41,7 @@ import { testConfiguration } from '../fixtures/configuration.js';
 
 const testDatabaseName = `gnester_lite_identity_${randomBytes(6).toString('hex')}`;
 // AI modified: exercise the real SDK and fragmented tool responses without credentials or outbound calls.
+let partialAttempts = 0;
 const model = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += String(chunk);
@@ -60,7 +61,18 @@ const model = createServer(async (req, res) => {
         JSON.stringify({ choices: [{ delta, finish_reason: finish }] }) +
         '\n\n',
     );
-  if (body.includes('"role":"tool"') && body.includes('model-private')) {
+  // AI modified: deliver visible text followed by a premature end, then a successful retry.
+  if (body.includes('中断用例')) {
+    if (body.includes('未完成的第一段')) send({ content: '意外重放' }, 'stop');
+    else if (body.includes('稍后重试') && partialAttempts >= 2)
+      send({ content: '重试成功' }, 'stop');
+    else {
+      if (!body.includes('稍后重试') || ++partialAttempts === 1)
+        send({ content: '未完成的第一段' });
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+  } else if (body.includes('"role":"tool"') && body.includes('model-private')) {
     send({ content: '操作完成' }, 'stop');
   } else {
     send({
@@ -512,6 +524,10 @@ describe('Identity real-PostgreSQL integration', () => {
       .set(adminHeaders)
       .expect(200);
     expect(detail.text).not.toContain('model-private');
+    expect(detail.body.data.messages[1]).toMatchObject({
+      toolCallIds: ['transfer1'],
+    });
+    expect(detail.body.data.messages[1]).not.toHaveProperty('toolCalls');
     expect(detail.body.data.runs[0]).toMatchObject({
       status: 'completed',
       promptTokens: 40,
@@ -545,6 +561,54 @@ describe('Identity real-PostgreSQL integration', () => {
     await aiDatabase.query('DELETE FROM ai_conversations WHERE account_id=$1', [
       foreignOwner,
     ]);
+    // AI modified: exercise both recovery choices through authenticated endpoints and persisted history.
+    for (const resume of [false, true]) {
+      const chat = await request(http)
+        .post('/api/ai/conversations')
+        .set(adminHeaders)
+        .send({ title: '恢复' })
+        .expect(201);
+      const path = '/api/ai/conversations/' + String(chat.body.data.id);
+      const runId = randomUUID();
+      const generate = (input: object) =>
+        request(http)
+          .post(path + '/completions')
+          .set(adminHeaders)
+          .send({ ...turn, runId, input })
+          .expect(200);
+      const failed = await generate({
+        kind: 'user',
+        text: resume ? '中断用例 稍后重试' : '中断用例 停止',
+      });
+      expect(failed.text).toContain('event: error');
+      const read = () => request(http).get(path).set(adminHeaders).expect(200);
+      const partial = await read();
+      expect(partial.body.data.runs[0].status).toBe('interrupted');
+      expect(partial.body.data.messages[1].content).toBe('未完成的第一段');
+      if (resume) {
+        // AI modified: another disconnect before the first token must leave the earlier partial intact.
+        const emptyRetry = await generate({ kind: 'resume' });
+        expect(emptyRetry.text).toContain('event: error');
+        expect((await read()).body.data.messages[1].content).toBe(
+          '未完成的第一段',
+        );
+        await generate({ kind: 'resume' });
+      } else
+        await request(http)
+          .patch('/api/ai/runs/' + runId)
+          .set(adminHeaders)
+          .send({ kind: 'cancel' })
+          .expect(200);
+      const saved = await read();
+      expect(saved.body.data.messages).toHaveLength(2);
+      expect(saved.body.data.messages[1].content).toBe(
+        resume ? '重试成功' : '未完成的第一段',
+      );
+      expect(saved.body.data.runs[0].status).toBe(
+        resume ? 'completed' : 'cancelled',
+      );
+      await request(http).delete(path).set(adminHeaders).expect(200);
+    }
     const quotaChat = await request(http)
       .post('/api/ai/conversations')
       .set(adminHeaders)

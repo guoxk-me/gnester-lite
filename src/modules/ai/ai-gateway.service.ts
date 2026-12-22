@@ -30,7 +30,7 @@ export class AiGatewayService {
     const day = new Date().toISOString().slice(0, 10),
       lease = randomUUID();
     const config = this.ai;
-    const { run, messages, seq, remaining } = await this.db.transaction(
+    const { run, messages, remaining } = await this.db.transaction(
       async (manager) => {
         // AI modified: serialize account quota checks without holding a DB connection during generation.
         await manager
@@ -90,13 +90,20 @@ export class AiGatewayService {
       return;
     }
     const usage = { promptTokens: 0, completionTokens: 0 };
+    // AI modified: only visible text survives a cancelled generation, never unfinished tool calls.
+    let partialText = '';
+    let summaryCalls = 0;
     try {
       emit('run', { runId: run.id, status: 'running' });
       const reply = await this.model.complete(
         turn,
         messages,
         AbortSignal.any([signal, AbortSignal.timeout(config.requestTimeoutMs)]),
-        (text) => emit('text-delta', { text }),
+        (text) => {
+          signal.throwIfAborted();
+          partialText += text;
+          emit('text-delta', { text });
+        },
         Math.min(config.maxOutputTokens, remaining),
       );
       Object.assign(usage, reply.usage);
@@ -117,6 +124,7 @@ export class AiGatewayService {
         status === 'completed' &&
         left > 256 &&
         run.calls < config.maxModelCallsPerRun;
+      summaryCalls = Number(shouldSummarize);
       const summary = shouldSummarize
         ? await this.summaries.summarize(
             run.goal,
@@ -128,6 +136,10 @@ export class AiGatewayService {
         : {};
       signal.throwIfAborted();
       await this.db.transaction(async (manager) => {
+        // AI modified: lock the conversation before the run, just as begin and interrupt do.
+        // The entire reply rolls back if cancellation won the race.
+        await this.history.saveReply(manager, run, turn, reply);
+        signal.throwIfAborted();
         const saved = await manager.update(
           AiRun,
           { id: run.id, status: 'running', calls: run.calls },
@@ -135,13 +147,12 @@ export class AiGatewayService {
             status,
             finishedAt: status === 'waiting' ? null : new Date(),
             ...summary,
-            calls: run.calls + Number(shouldSummarize),
+            calls: run.calls + summaryCalls,
             promptTokens: run.promptTokens + usage.promptTokens,
             completionTokens: run.completionTokens + usage.completionTokens,
           },
         );
         if (!saved.affected) conflict();
-        await this.history.saveReply(manager, run, seq, turn, reply);
       });
       for (const call of reply.calls) emit('tool-call', call);
       emit('usage', usage);
@@ -153,12 +164,7 @@ export class AiGatewayService {
             : 'stop',
       });
     } catch {
-      // AI modified: interrupted runs can resume. An explicit stop is terminal and cannot be overwritten.
-      await this.db.manager.update(
-        AiRun,
-        { id: run.id, status: 'running', calls: run.calls },
-        { status: 'interrupted' },
-      );
+      await this.history.interrupt(run, partialText, usage, summaryCalls);
       if (!signal.aborted) emit('error', { code: 'AI_PROVIDER_ERROR' });
     } finally {
       await this.db.manager.update(
