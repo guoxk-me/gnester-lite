@@ -1,35 +1,46 @@
 # Gnester Lite
 
-## 模块边界
+> NestJS 11 + Native ESM + Zod + TypeORM + PostgreSQL 18 + CASL + OpenAPI 管理后台后端模板。
+> 本文件与 `.agents/` 面向**业务项目开发**；模板自身维护规范见 [docs/template-maintenance.md](docs/template-maintenance.md)。
 
-- 固定业务模块在 `AppModule` 的 `imports` 注册。可选模块在 `extensions.config.ts` 和 `extensionModules` 显式登记，分别检查核心和完整配置。
-- 简单 CRUD 参考 [projects 示例](examples/projects)，在本模块用 `TypeOrmModule.forFeature` 和 `@InjectRepository`。示例也是 `pnpm gen:module` 的输入，保持它独立于运行时和正式迁移。
-- 跨域操作放在 `src/modules/identity/` 编排。控制器只注入本业务需要的服务。多个模块或命令共享持久化时，拆出不加载控制器的 `*-data.module.ts`。
-- 数据服务只访问所属模块的实体，通过 service 和 types 提供能力。数据层不反向依赖控制器或编排服务。依赖方向由 `scripts/check-boundaries.mjs` 校验。
-- 新实体显式登记到数据库配置，表结构变更同时提供可正反执行的 TypeORM 迁移。执行生产迁移前取得用户确认。
+## 不可违背红线
 
-## 配置和依赖
+1. **依赖治理**：直接依赖统一维护在 `pnpm-workspace.yaml` 默认 `catalog`，`package.json` 仅写 `catalog:`，保持 `catalogMode: strict`，不手改 `pnpm-lock.yaml`。
+2. **模块与依赖边界**：数据服务不得反向依赖控制器或编排服务；跨域写入统一放在 `src/modules/identity/`；调整目录或实体后必须通过 `pnpm run check:boundaries`。
+3. **显式实体与可逆迁移**：新实体显式登记在 `src/database/database.config.ts`，禁止自动同步表结构；所有表结构变更须提供可正反执行的 TypeORM 迁移；**执行生产迁移前必须取得用户明确确认**。
+4. **契约与错误码**：请求通过 `*.schemas.ts`（Zod）+ `schemaPipe` 校验；业务 `AppError` 必须引用 `src/common/error-codes.ts` 的 `ERROR_CODES`；HTTP 变更后运行 `pnpm run openapi:export` 与 `pnpm run openapi:check`。
+5. **权限与数据范围**：业务权限须同步登记 `APP_SUBJECTS`、`PERMISSION_CATALOG` 与 `@RequirePermission`；行级归属由服务端会话写入，绝不信任客户端传入的归属字段。
+6. **生成器默认行为**：本仓 `pnpm gen:module` 与 `pnpm init:project` **默认仅预览**，必须显式加 `--apply` 才会落盘。
 
-- 入口调用 `readConfiguration` 校验并冻结配置。业务模块通过注入获取配置。可提交的默认值放在 `config/default.yaml`，密钥由环境变量提供。
-- 直接依赖版本维护在 `pnpm-workspace.yaml` 默认 catalog，`package.json` 引用 `catalog:`。用项目声明的 pnpm 版本更新锁文件。
+## 先读后写（任务路由）
 
-## 验证
+修改代码前，按任务类型先读取对应 `.agents/rules/` 文件（不依赖工具自动加载）：
 
-- HTTP 契约变更后执行 `pnpm run openapi:export`，核对契约快照差异，再执行 `pnpm run openapi:check`。
-- 提交前用 `pnpm check` 运行类型、Lint、格式和边界检查。变更示例、注册位置或模板命令时用 `node --test scripts/template.test.mjs` 验证临时项目。
-- 使用 `pnpm run verify:all` 运行静态检查、构建、单测、HTTP 和 PostgreSQL 集成测试。测试库连接参数由 `test/fixtures/configuration.ts` 指定。
+| 当前任务                                       | 必须先阅读                                                                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 任何代码新增、修改或重构                       | [.agents/rules/coding-standards.md](.agents/rules/coding-standards.md)、[.agents/rules/feature-delivery.md](.agents/rules/feature-delivery.md) |
+| 新增/调整模块、扩展、配置或依赖                | [.agents/rules/architecture-and-boundaries.md](.agents/rules/architecture-and-boundaries.md)                                                   |
+| 新增/修改控制器、Zod Schema、DTO 或 OpenAPI    | [.agents/rules/api-and-validation.md](.agents/rules/api-and-validation.md)                                                                     |
+| 修改实体、迁移、权限、会话、数据范围或 AI 网关 | [.agents/rules/database-and-security.md](.agents/rules/database-and-security.md)                                                               |
+| 编写单测、E2E、PostgreSQL 集成测试或准备提交   | [.agents/rules/testing.md](.agents/rules/testing.md)                                                                                           |
 
-## 控制器与错误响应
+## Skills（`.agents/skills/`）
 
-- 请求规则在所属模块的 `*.schemas.ts` 用 Zod 声明，通过 `schemaPipe` 校验。复用 `src/common/request-fields.ts` 的通用字段和 `request-parsers.ts` 的既有解析规则，保留各接口的分页默认值和上限。Swagger DTO 和控制器放在同一模块。
-- 保留已有字段错误提示。校验管道通过 `FieldValidator` 收集 `fieldErrors`，以 HTTP 400 和 `ERROR_CODES.VALIDATION_FAILED` 返回。所有 `AppError` 的 code 均须登记在 `src/common/error-codes.ts`，通过 `ERROR_CODES` 引用。
+| Skill                                                                  | 触发场景                                                        |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [feature-dev-assistant](.agents/skills/feature-dev-assistant/SKILL.md) | 统筹分析/日常增量/完整模块开发、查询已有公共能力与收尾 DoD 反查 |
+| [new-business-module](.agents/skills/new-business-module/SKILL.md)     | 新增 CRUD 业务模块（生成器或手工 4 处登记 + 权限/数据范围）     |
+| [database-migration](.agents/skills/database-migration/SKILL.md)       | 实体变更、生成并审阅可逆 TypeORM 迁移                           |
+| [openapi-contract-sync](.agents/skills/openapi-contract-sync/SKILL.md) | HTTP 路由或 DTO 变更后导出快照、核对字段与前端严格契约          |
 
-## 会话与写入
+## 核心验证命令
 
-- 新业务权限同时登记 `APP_SUBJECTS`、`PERMISSION_CATALOG` 和 `@RequirePermission`。共享目录的管理权限允许访问全部记录，需要数据范围时按[开发教程](docs/development.md#按人或部门隔离数据)补充归属和读写过滤。
-- 后台轮询、监控和事件流接口使用 `@SkipSessionActivity()`，使空闲过期只反映用户实际活动。
-- 敏感写入按业务需要校验限流、数据范围（DataScopeService）和并发更新（如 findByIdForUpdate）。需要原子性的变更和审计日志在同一事务内完成。
+- 静态检查（类型 + Oxlint + Prettier + 边界）：`pnpm check`
+- 常规交付验收（含单测、HTTP E2E、构建与模板脚本测试）：`pnpm verify`
+- 全量验收（含真实 PostgreSQL 集成测试）：`pnpm run verify:all`
+- OpenAPI 契约检查：`pnpm run openapi:check`
 
-## 前后端契约
+## 延伸阅读
 
-- 调整路由或 DTO 后导出并检查 OpenAPI 快照，再到配套前端执行 `pnpm run check:contract -- --strict`，核对请求方法与路径。
+- 业务开发教程：[docs/development.md](docs/development.md) · 使用参考：[docs/reference.md](docs/reference.md)
+- 贡献与提交规范：[CONTRIBUTING.md](CONTRIBUTING.md) · 模板维护：[docs/template-maintenance.md](docs/template-maintenance.md)
