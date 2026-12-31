@@ -1,5 +1,7 @@
 # Gnester Lite
 
+<img src="docs/brand/logo.svg" width="64" height="64" alt="" />
+
 中文 · [English](README.en.md) · [使用模板](https://github.com/guoxk-me/gnester-lite/generate) · [配套前端](https://github.com/guoxk-me/gvueter-lite) · [前端演示（模拟数据）](https://gvueter-lite-mock.vercel.app)
 
 轻量级 NestJS 后端模板。基于 [Nest TypeScript Starter](https://github.com/nestjs/typescript-starter)，使用严格 TypeScript、原生 ESM、TypeORM 和 PostgreSQL。自带 Cookie 会话、角色权限、数据范围与审计日志，可独立开发，也可以搭配 Gvueter Lite。

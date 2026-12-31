@@ -1,5 +1,7 @@
 # Gnester Lite
 
+<img src="docs/brand/logo.svg" width="64" height="64" alt="" />
+
 [中文](README.md) · English · [Use this template](https://github.com/guoxk-me/gnester-lite/generate) · [Gvueter Lite](https://github.com/guoxk-me/gvueter-lite) · [Frontend demo with mock data](https://gvueter-lite-mock.vercel.app)
 
 A lightweight NestJS backend template based on the [Nest TypeScript Starter](https://github.com/nestjs/typescript-starter). It uses strict TypeScript, native ESM, TypeORM and PostgreSQL. Cookie sessions, role permissions, data scopes and audit logs are included. The backend works independently or with Gvueter Lite.
