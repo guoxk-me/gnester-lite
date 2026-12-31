@@ -1,34 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
-  <defs>
-    <linearGradient id="bg" x1="24" y1="16" x2="232" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1F1B2E" />
-      <stop offset="52%" stop-color="#151320" />
-      <stop offset="100%" stop-color="#0F0E16" />
-    </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(64 48) rotate(45) scale(185)">
-      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.24" />
-      <stop offset="55%" stop-color="#7C3AED" stop-opacity="0.06" />
-      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0" />
-    </radialGradient>
-    <linearGradient id="rim" x1="16" y1="16" x2="240" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#DDD6FE" stop-opacity="0.44" />
-      <stop offset="45%" stop-color="#A78BFA" stop-opacity="0.24" />
-      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.14" />
-    </linearGradient>
-    <linearGradient id="white" x1="128" y1="52" x2="128" y2="204" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#EDE9FE" />
-    </linearGradient>
-    <linearGradient id="accent" x1="94" y1="88" x2="162" y2="168" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#C4B5FD" />
-      <stop offset="55%" stop-color="#A78BFA" />
-      <stop offset="100%" stop-color="#8B5CF6" />
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="252" height="252" rx="58" fill="url(#bg)" />
-  <rect x="2" y="2" width="252" height="252" rx="58" fill="url(#glow)" />
-  <rect x="3.5" y="3.5" width="249" height="249" rx="56.5" stroke="url(#rim)" stroke-width="3" />
-  <!-- Negative channels separate the white N from the two folded cube faces. -->
-  <path fill="url(#white)" d="M52 171V85L76 71L177 150V69L204 85V171L180 185L79 106V187Z" />
-  <path fill="url(#accent)" d="M91 62L128 41L161 60V117Z M95 139L165 194L128 215L95 196Z" />
+  <rect x="2" y="2" width="252" height="252" rx="58" fill="#202029" />
+  <path fill="#F6F6FA" d="M52 171V85L76 71L177 150V69L204 85V171L180 185L79 106V187Z" />
+  <path fill="#B3A5E8" d="M91 62L128 41L161 60V117Z M95 139L165 194L128 215L95 196Z" />
 </svg>
